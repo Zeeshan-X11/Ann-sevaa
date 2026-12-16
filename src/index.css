@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-forest-950: #0C251D;
+  --color-forest-900: #154334;
+  --color-forest-800: #1E5A46;
+  --color-forest-700: #28745B;
+  --color-forest-100: #E6F0EC;
+  --color-forest-50: #F2F7F5;
+
+  /* Warm saffron-turmeric accent harmonizing deep green & reference warmth */
+  --color-saffron-600: #C86D0B;
+  --color-saffron-500: #E68A12;
+  --color-saffron-400: #F5A623;
+  --color-saffron-100: #FEF1DC;
+  --color-saffron-50: #FFF9EF;
+
+  --color-turmeric-600: #A16A06;
+  --color-turmeric-500: #C9880C;
+  --color-turmeric-400: #E5A724;
+  --color-turmeric-100: #FDF3D8;
+  --color-turmeric-50: #FEF9EC;
+
+  --color-cream-50: #FAF8F3;
+  --color-cream-100: #F4F0E7;
+  --color-cream-200: #E7E1D5;
+  --color-ink-900: #16241E;
+  --color-ink-600: #4B5D54;
+  --color-ink-500: #66756D;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #FAF8F3;
+    color: #16241E;
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.editorial-card {
+  background-color: #FFFFFF;
+  border: 1px solid #EAE4D8;
+  border-radius: 1.25rem;
+  box-shadow: 0 10px 30px -12px rgba(21, 67, 52, 0.08);
+}
+
+.dot-pattern-saffron {
+  background-image: radial-gradient(#E68A12 1.75px, transparent 1.75px);
+  background-size: 14px 14px;
+}
+
+/* Custom Leaflet resets so markers and popups match Anna Seva cleanly */
+.leaflet-container {
+  font-family: var(--font-sans) !important;
+  background: #ECE8DE;
+  z-index: 1;
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 14px !important;
+  box-shadow: 0 10px 28px rgba(21, 67, 52, 0.14) !important;
+  border: 1px solid #E7E1D5;
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+}
+
+.annaseva-marker-icon {
+  background: transparent;
+  border: none;
+}
+
+@keyframes alarm-flash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@keyframes flow-stream {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+.animate-alarm-flash {
+  animation: alarm-flash 0.8s ease-in-out infinite;
+}
+
+.animate-flow-stream {
+  stroke-dasharray: 8 10;
+  animation: flow-stream 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-alarm-flash,
+  .animate-flow-stream {
+    animation: none;
+  }
+}
