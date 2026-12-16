@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useScroll, useTransform } from 'motion/react';
 import {
   ArrowRight,
+  Check,
+  Clock,
+  Users,
+  Utensils,
   Box,
   ChevronRight,
   GitBranch,
@@ -50,6 +54,14 @@ const PHOTO_TEMPLE_ANNADANA =
   '/src/assets/images/bengaluru_temple_annadana_1797334430372.jpg';
 const PHOTO_KITCHEN_TRAYS =
   '/src/assets/images/surplus_meal_sample_1797331991059.jpg';
+const PHOTO_DIGNITY =
+  '/src/assets/images/community_meal_dignity_1797331991320.jpg';
+const CAUSE_PHOTOS = [
+  PHOTO_KITCHEN_TRAYS,
+  PHOTO_TEMPLE_ANNADANA,
+  PHOTO_DIGNITY,
+  PHOTO_VOLUNTEER_SCOOTER,
+];
 
 export const OverviewLanding: React.FC<OverviewLandingProps> = ({
   onSelectRole,
@@ -153,7 +165,7 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
     offset: ['start start', 'end start'],
   });
   const heroImgY = useTransform(heroProgress, [0, 1], ['0%', '18%']);
-  const heroTextY = useTransform(heroProgress, [0, 1], ['0%', '30%']);
+  const heroTextY = useTransform(heroProgress, [0, 1], ['0%', '22%']);
   const heroFade = useTransform(heroProgress, [0, 0.8], [1, 0]);
 
   const collageRef = useRef<HTMLDivElement>(null);
@@ -395,15 +407,15 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
       </motion.div>
 
       {/* ===================================================================== */}
-      {/* DESKTOP VIEW (md+)                                                    */}
+      {/* DESKTOP VIEW (md+) — warm charity-landing layout                      */}
       {/* ===================================================================== */}
-      <div className="hidden md:block space-y-20 pb-8">
-        {/* 1. CINEMATIC PARALLAX HERO */}
+      <div className="hidden md:block pb-4">
+        {/* 1. FULL-BLEED HERO */}
         <section
           ref={heroRef}
-          className="relative rounded-[28px] overflow-hidden min-h-[520px] lg:min-h-[560px] flex flex-col justify-between shadow-[0_40px_80px_-40px_rgba(12,37,29,0.65)] ring-1 ring-black/5"
+          className="relative mx-[calc(50%-50vw)] -mt-1 min-h-[600px] lg:min-h-[640px] overflow-hidden flex items-center"
         >
-          <motion.div className="absolute inset-x-0 -top-[10%] h-[120%]" style={{ y: heroImgY }}>
+          <motion.div className="absolute inset-x-0 -top-[8%] h-[116%]" style={{ y: heroImgY }}>
             <img
               src={PHOTO_COMMUNITY_FEAST}
               alt="Bengaluru community dining hall where elders and volunteers share freshly cooked South Indian meals"
@@ -411,27 +423,28 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
               className="w-full h-full object-cover object-center animate-ken-burns"
             />
           </motion.div>
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0B221A]/95 via-[#123328]/70 to-[#0B221A]/10" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B221A] via-transparent to-[#0B221A]/30" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#1B0F06]/90 via-[#1B0F06]/55 to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#1B0F06]/70 to-transparent" />
 
-          <div className="relative z-10 grid grid-cols-12 gap-8 px-10 lg:px-14 pt-12 lg:pt-16">
-            <motion.div className="col-span-7 space-y-6" style={{ y: heroTextY, opacity: heroFade }}>
+          <motion.div
+            style={{ y: heroTextY, opacity: heroFade }}
+            className="relative z-10 w-full max-w-7xl mx-auto px-6 lg:px-10 py-20"
+          >
+            <div className="max-w-[640px] space-y-6">
               <motion.div
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.7, ease: EASE_PREMIUM }}
-                className="inline-flex items-center gap-2 rounded-full glass-dark border border-white/10 pl-2.5 pr-3.5 py-1.5 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] text-white"
               >
-                <LiveDot color="#4ADE80" />
-                <span>Live tonight · Basavanagudi–Jayanagar</span>
-                <span className="text-white/30">|</span>
-                <span className="text-[#F5A623]">{t.demoDataLabel}</span>
+                <HeartHandshake className="w-4 h-4 text-[#F5A623]" />
+                Welcome to Anna Seva
               </motion.div>
 
-              <h1 className="font-display text-[clamp(2.4rem,4.6vw,4rem)] font-bold leading-[1.04] tracking-[-0.02em] text-white">
+              <h1 className="font-display text-[clamp(2.6rem,5vw,4.2rem)] font-bold leading-[1.06] tracking-[-0.02em] text-white">
                 <SplitWords
-                  text="Good food, to the right people, in time."
-                  wordClassName={(_, i) => (i < 2 ? 'text-shimmer' : undefined)}
+                  text="Rescue surplus food, one warm meal at a time"
+                  wordClassName={(_, i) => (i < 3 ? 'text-[#F5A623]' : undefined)}
                   delay={0.1}
                 />
               </h1>
@@ -440,215 +453,167 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.8, delay: 0.55, ease: EASE_PREMIUM }}
-                className="text-base text-[#E5EFEA]/90 leading-relaxed max-w-lg"
+                className="text-base text-white/85 leading-relaxed max-w-lg"
               >
-                Real-time surplus rescue across Bengaluru kitchens, hubs and community dining
-                halls — guided by a live 3D cooling and spoilage twin.
+                We connect Bengaluru kitchens with old-age homes, orphanages and temple
+                serving points, so good food reaches the right people while it is still safe.
               </motion.p>
 
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.8, delay: 0.7, ease: EASE_PREMIUM }}
-                className="flex flex-wrap items-center gap-4"
+                className="flex flex-wrap items-center gap-6 pt-1"
               >
                 <Magnetic>
                   <motion.button
-                    whileHover={{ scale: 1.03 }}
+                    whileHover={{ scale: 1.04 }}
                     whileTap={{ scale: 0.97 }}
                     type="button"
                     onClick={onRunEveningSim}
-                    className="btn-sheen min-h-[50px] px-6 py-3 rounded-full bg-gradient-to-r from-[#F5A623] to-[#E68A12] text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_14px_34px_-10px_rgba(230,138,18,0.75)] whitespace-nowrap cursor-pointer"
+                    className="btn-sheen min-h-[52px] px-7 rounded-full bg-[#EE7A12] hover:bg-[#D96A08] text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_14px_34px_-10px_rgba(238,122,18,0.8)] transition-colors whitespace-nowrap cursor-pointer"
                   >
-                    <span>{t.common.runEveningSim}</span>
+                    {t.common.runEveningSim}
                     <ArrowRight className="w-4 h-4" />
                   </motion.button>
                 </Magnetic>
 
-                <motion.button
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.97 }}
+                <button
                   type="button"
                   onClick={() => onOpenTab('foodTwin')}
-                  className="group min-h-[50px] pl-1.5 pr-5 py-1.5 rounded-full glass-dark border border-white/15 text-white text-sm font-semibold inline-flex items-center gap-3 whitespace-nowrap cursor-pointer"
+                  className="group inline-flex items-center gap-3 text-white text-sm font-bold cursor-pointer"
                 >
-                  <span className="relative w-10 h-10 rounded-full bg-white text-[#154334] flex items-center justify-center shrink-0">
-                    <span className="absolute inset-0 rounded-full bg-white/60 animate-live-ping" />
+                  Watch 3D Food Twin
+                  <span className="relative w-12 h-12 rounded-full bg-[#EE7A12] flex items-center justify-center shadow-[0_10px_24px_-8px_rgba(238,122,18,0.9)] group-hover:scale-110 transition-transform">
+                    <span className="absolute inset-0 rounded-full bg-[#EE7A12]/60 animate-live-ping" />
                     <Play className="relative w-4 h-4 fill-current ml-0.5" />
                   </span>
-                  <span>Explore 3D Food Twin</span>
-                </motion.button>
+                </button>
               </motion.div>
-            </motion.div>
 
-            {/* Floating live "now rescuing" card, cycles through batches */}
-            <div className="col-span-5 flex justify-end items-start pt-6">
               <motion.div
-                initial={{ opacity: 0, y: 30, rotate: 2 }}
-                animate={{ opacity: 1, y: 0, rotate: 0 }}
-                transition={{ duration: 1, delay: 0.5, ease: EASE_PREMIUM }}
-                className="w-full max-w-[320px]"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.8, delay: 0.95 }}
+                className="flex flex-wrap items-start gap-x-12 gap-y-4 pt-8"
               >
-                <motion.div
-                  animate={{ y: [0, -8, 0] }}
-                  transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-                  className="rounded-3xl glass border border-white/60 p-4 shadow-[0_30px_60px_-24px_rgba(0,0,0,0.55)]"
-                >
-                  <div className="flex items-center justify-between text-[11px] font-semibold text-[#4B5D54]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <LiveDot color="#16A34A" /> Now rescuing
-                    </span>
-                    <span className="font-mono text-[#66756D]">
-                      {spotCount ? `${(spotIdx % spotCount) + 1}/${spotCount}` : '—'}
-                    </span>
+                <ul className="space-y-2.5 text-sm text-white font-medium">
+                  {['5°C–60°C danger clock enforced', 'Expired batches auto-blocked'].map((item) => (
+                    <li key={item} className="flex items-center gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#EE7A12] flex items-center justify-center">
+                        <Check className="w-3 h-3 text-white" strokeWidth={3} />
+                      </span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <div className="max-w-[230px] min-h-[64px]">
+                  <div className="font-bold text-white text-sm inline-flex items-center gap-2">
+                    <LiveDot color="#4ADE80" /> Tonight in Bengaluru
                   </div>
-                  <div className="relative h-[112px] mt-3 overflow-hidden">
+                  <div className="relative mt-1 h-10 overflow-hidden">
                     <AnimatePresence mode="popLayout" initial={false}>
                       {spot && (
-                        <motion.div
+                        <motion.p
                           key={spot.batch.id}
-                          initial={{ opacity: 0, y: 18, filter: 'blur(6px)' }}
-                          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                          exit={{ opacity: 0, y: -18, filter: 'blur(6px)' }}
-                          transition={{ duration: 0.55, ease: EASE_PREMIUM }}
-                          className="absolute inset-0 flex gap-3"
+                          initial={{ y: 20, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          exit={{ y: -20, opacity: 0 }}
+                          transition={{ duration: 0.5, ease: EASE_PREMIUM }}
+                          className="absolute inset-0 text-xs text-white/80 leading-relaxed"
                         >
-                          <SafeRing minutesLeft={spot.spoilage.safeTimeLeftMinutes} size={56} />
-                          <div className="min-w-0 space-y-1">
-                            <div className="font-mono text-[10px] text-[#66756D]">
-                              {spot.batch.id} · {spot.batch.stage}
-                            </div>
-                            <div className="font-display font-bold text-[#16241E] leading-tight truncate">
-                              {spot.batch.restaurantName}
-                            </div>
-                            <div className="text-xs text-[#4B5D54] line-clamp-2">{spot.batch.dishSummary}</div>
-                            <div className="flex items-center gap-3 pt-0.5">
-                              <StatusIndicator status={spot.spoilage.status} compact />
-                              <span className="font-mono text-xs text-[#154334] font-bold tabular-nums">
-                                {spot.spoilage.tempC}°C
-                              </span>
-                            </div>
-                          </div>
-                        </motion.div>
+                          {spot.batch.restaurantName} is sharing{' '}
+                          {spot.batch.confirmedServings || spot.batch.expectedServings} servings at{' '}
+                          {spot.spoilage.tempC}°C
+                        </motion.p>
                       )}
                     </AnimatePresence>
                   </div>
-                  <div className="flex gap-1 mt-1">
-                    {liveData.activeBatches.map((b, i) => (
-                      <span key={b.batch.id} className="h-1 flex-1 rounded-full bg-[#E7E1D5] overflow-hidden">
-                        {i === spotIdx % Math.max(1, spotCount) && (
-                          <motion.span
-                            key={spotIdx}
-                            className="block h-full bg-[#E68A12]"
-                            initial={{ width: '0%' }}
-                            animate={{ width: '100%' }}
-                            transition={{ duration: 3.8, ease: 'linear' }}
-                          />
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                  {spot && (
-                    <button
-                      type="button"
-                      onClick={() => onOpenBatchTwin(spot.batch.id)}
-                      className="mt-3 w-full min-h-[38px] rounded-xl bg-[#154334] hover:bg-[#0C251D] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                    >
-                      <Box className="w-3.5 h-3.5" /> Open live 3D twin
-                    </button>
-                  )}
-                </motion.div>
+                </div>
               </motion.div>
             </div>
-          </div>
-
-          {/* Stat strip + live ticker */}
-          <div className="relative z-10 mt-10">
-            <div className="px-10 lg:px-14 pb-5 grid grid-cols-4 gap-4">
-              {(
-                [
-                  ['Confirmed servings', liveData.confirmedServings, '#F5A623'],
-                  ['Expected pre-close', liveData.expectedServings, '#FFFFFF'],
-                  ['Served tonight', liveData.deliveredServings, '#4ADE80'],
-                  ['Open centre requests', liveData.openRequestsCount, '#FFFFFF'],
-                ] as const
-              ).map(([label, value, color], i) => (
-                <motion.div
-                  key={label}
-                  initial={{ opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.7, delay: 0.85 + i * 0.08, ease: EASE_PREMIUM }}
-                  className="border-l border-white/15 pl-4"
-                >
-                  <div className="font-mono text-3xl font-bold" style={{ color }}>
-                    <AnimatedNumber value={value} duration={1.6} />
-                  </div>
-                  <div className="text-[11px] text-[#C7DDD4] mt-0.5">{label}</div>
-                </motion.div>
-              ))}
-            </div>
-            <div className="border-t border-white/10 bg-[#0B221A]/60 backdrop-blur-md">{ticker}</div>
-          </div>
+          </motion.div>
         </section>
 
-        {/* 2. LIVE BENGALURU PULSE */}
-        <section className="grid grid-cols-12 gap-10 lg:gap-14 items-center">
-          <div ref={collageRef} className="col-span-6 relative h-[420px]">
+        {/* 2. ABOUT — photo collage + stat card */}
+        <section className="py-24 grid grid-cols-12 gap-12 lg:gap-16 items-center">
+          <div ref={collageRef} className="col-span-6 relative h-[460px]">
             <motion.div
               style={{ y: collageA }}
-              className="absolute left-0 top-0 w-[62%] rounded-3xl overflow-hidden shadow-[0_30px_60px_-28px_rgba(21,67,52,0.45)] ring-4 ring-white"
+              className="absolute right-0 top-0 w-[58%] h-[290px] rounded-[22px] overflow-hidden shadow-[0_24px_50px_-24px_rgba(27,15,6,0.45)]"
             >
-              <img
-                src={PHOTO_VOLUNTEER_SCOOTER}
-                alt="Bengaluru NGO volunteer strapping clean stainless steel food carriers onto a scooter beneath leafy trees"
-                referrerPolicy="no-referrer"
-                className="w-full h-60 object-cover hover:scale-105 transition-transform duration-[1.2s]"
-              />
+              <img src={PHOTO_TEMPLE_ANNADANA} alt="Volunteers serving hot rice and sambar in a Bengaluru temple courtyard" referrerPolicy="no-referrer" className="w-full h-full object-cover hover:scale-105 transition-transform duration-[1.2s]" />
             </motion.div>
-
-            <motion.div style={{ y: collageB }} className="absolute right-2 top-6 w-[34%] z-10">
-              <SpotlightCard
-                glow="rgba(255,255,255,0.35)"
-                className="rounded-3xl bg-gradient-to-br from-[#F5A623] to-[#C86D0B] text-white p-5 shadow-[0_24px_50px_-18px_rgba(230,138,18,0.6)] overflow-hidden"
-              >
-                <div className="text-xs font-medium text-white/90 inline-flex items-center gap-1.5">
-                  <LiveDot color="#FFFFFF" /> Live Area Pool
-                </div>
-                <div className="font-mono text-4xl font-bold mt-2">
-                  <AnimatedNumber value={liveData.confirmedServings} />
-                </div>
-                <div className="text-[11px] text-white/90 mt-0.5">servings ready right now</div>
-              </SpotlightCard>
-            </motion.div>
-
             <motion.div
               style={{ y: collageC }}
-              className="absolute left-[18%] bottom-0 w-[66%] rounded-3xl overflow-hidden shadow-[0_30px_60px_-24px_rgba(21,67,52,0.5)] ring-4 ring-white"
+              className="absolute left-0 bottom-0 w-[60%] h-[270px] rounded-[22px] overflow-hidden ring-[6px] ring-[#FAF8F3] shadow-[0_30px_60px_-24px_rgba(27,15,6,0.5)] z-10"
             >
-              <img
-                src={PHOTO_HUB_CHECK}
-                alt="Food safety coordinator checking hot dal temperature with a digital probe at the Bengaluru sort hub"
-                referrerPolicy="no-referrer"
-                className="w-full h-48 object-cover hover:scale-105 transition-transform duration-[1.2s]"
-              />
+              <img src={PHOTO_DIGNITY} alt="Elders sharing a freshly cooked community meal" referrerPolicy="no-referrer" className="w-full h-full object-cover hover:scale-105 transition-transform duration-[1.2s]" />
             </motion.div>
-
-            <div className="absolute right-6 bottom-10 w-16 h-14 dot-pattern-saffron opacity-50" aria-hidden="true" />
+            <motion.div
+              style={{ y: collageB }}
+              className="absolute left-[63%] bottom-6 w-[30%] rounded-[18px] bg-[#EE7A12] text-white p-4 text-center shadow-[0_20px_40px_-16px_rgba(238,122,18,0.7)] z-20"
+            >
+              <HeartHandshake className="w-8 h-8 mx-auto mb-1.5" />
+              <div className="text-[11px] font-semibold text-white/90">We're rescuing</div>
+              <div className="font-display text-2xl font-bold">
+                <AnimatedNumber value={liveData.confirmedServings + liveData.deliveredServings} />
+              </div>
+              <div className="text-[11px] font-semibold text-white/90">meals tonight</div>
+            </motion.div>
+            <div className="absolute left-2 top-6 w-24 h-20 dot-pattern-saffron opacity-40" aria-hidden="true" />
           </div>
 
           <div className="col-span-6 space-y-6">
-            <Reveal className="space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C86D0B] uppercase tracking-[0.14em]">
-                <ShieldCheck className="w-4 h-4" />
-                <span>Live Rescue Feed</span>
-              </div>
-              <h2 className="font-display text-3xl lg:text-[2.4rem] font-bold text-[#16241E] leading-[1.1] tracking-tight">
-                Every batch tracked live, kitchen to table.
+            <Reveal className="space-y-3">
+              <Eyebrow>About Anna Seva</Eyebrow>
+              <h2 className="font-display text-[2.6rem] font-bold text-[#1B1B1B] leading-[1.1] tracking-tight">
+                United by food, guided by safety
               </h2>
-              <p className="text-sm text-[#4B5D54] leading-relaxed max-w-md">
-                Open any active batch's live 3D cooling twin, or match{' '}
-                <strong className="text-[#154334]">{liveData.openRequestsCount}</strong> open centre
-                requests in one tap.
+              <p className="text-[15px] text-[#5F6B66] leading-relaxed max-w-md">
+                Every evening restaurants have fresh surplus while nearby centres still need
+                meals. We rescue it with real-time food-safety rules, never guesswork.
+              </p>
+            </Reveal>
+
+            <Reveal delay={0.1} className="grid grid-cols-2 gap-5 items-stretch">
+              <div className="space-y-3 pr-2">
+                <span className="w-12 h-12 rounded-2xl bg-[#FEF1DC] flex items-center justify-center">
+                  <ShieldCheck className="w-6 h-6 text-[#EE7A12]" />
+                </span>
+                <h3 className="font-display font-bold text-lg text-[#1B1B1B]">Safety-first rescue</h3>
+                <p className="text-sm text-[#5F6B66] leading-relaxed">
+                  A live 3D twin tracks cooling, the danger clock and gas readings for every batch.
+                </p>
+              </div>
+              <SpotlightCard className="editorial-card !rounded-3xl p-5 text-center">
+                <img src={PHOTO_VOLUNTEER_SCOOTER} alt="Volunteer loading insulated tiffins onto a scooter" referrerPolicy="no-referrer" className="w-16 h-16 rounded-full object-cover mx-auto ring-4 ring-[#FEF1DC]" />
+                <div className="font-display text-3xl font-bold text-[#EE7A12] mt-3">
+                  <AnimatedNumber value={liveData.confirmedServings} />
+                </div>
+                <div className="font-bold text-[#1B1B1B] text-sm">Servings ready now</div>
+                <div className="text-xs text-[#5F6B66] mt-1">
+                  plus {liveData.expectedServings} expected before close
+                </div>
+              </SpotlightCard>
+            </Reveal>
+
+            <Reveal delay={0.15}>
+              <OrangeButton onClick={() => onOpenTab('areaPool')}>Inspect Area Pool</OrangeButton>
+            </Reveal>
+          </div>
+        </section>
+
+        {/* 3. SERVICES — module cards with circular photos */}
+        <section className="relative mx-[calc(50%-50vw)] bg-[#F1ECE3] py-24">
+          <div className="max-w-7xl mx-auto px-6 lg:px-10 space-y-12">
+            <Reveal className="text-center max-w-xl mx-auto space-y-3">
+              <Eyebrow center>What we do</Eyebrow>
+              <h2 className="font-display text-[2.6rem] font-bold text-[#1B1B1B] leading-[1.1] tracking-tight">
+                Our connected rescue modules
+              </h2>
+              <p className="text-[15px] text-[#5F6B66] leading-relaxed">
+                Three live views on every evening rescue, all reading from one shared store.
               </p>
             </Reveal>
 
@@ -656,88 +621,51 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
               variants={staggerParent}
               initial="hidden"
               whileInView="show"
-              viewport={{ once: true, margin: '-60px' }}
-              className="space-y-2"
+              viewport={{ once: true, margin: '-80px' }}
+              className="grid grid-cols-3 gap-6"
             >
-              {liveData.activeBatches.map(({ batch, spoilage }) => (
-                <motion.div
-                  key={batch.id}
-                  layout
-                  variants={staggerChild}
-                  whileHover={{ x: 4 }}
-                  className="group editorial-card !rounded-2xl p-3 flex items-center gap-3.5"
-                >
-                  <SafeRing minutesLeft={spoilage.safeTimeLeftMinutes} size={44} />
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-center gap-2 text-[11px] text-[#66756D] font-mono">
-                      <span className="font-bold text-[#154334]">{batch.id}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{batch.stage}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{spoilage.tempC}°C</span>
-                    </div>
-                    <div className="font-semibold text-sm text-[#16241E] truncate">
-                      {batch.restaurantName}{' '}
-                      <span className="font-normal text-[#4B5D54]">— {batch.dishSummary}</span>
-                    </div>
-                    <StatusIndicator status={spoilage.status} compact />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenBatchTwin(batch.id)}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-full border border-[#154334]/20 group-hover:bg-[#154334] group-hover:text-white group-hover:border-[#154334] text-xs font-semibold text-[#154334] inline-flex items-center gap-1.5 shrink-0 transition-colors duration-300 cursor-pointer"
+              {moduleCards.map((card) => (
+                <motion.div key={card.title} variants={staggerChild}>
+                  <SpotlightCard
+                    onClick={card.onClick}
+                    className="group h-full rounded-[22px] bg-white p-7 text-center cursor-pointer shadow-[0_10px_30px_-18px_rgba(27,15,6,0.25)] hover:shadow-[0_30px_60px_-28px_rgba(27,15,6,0.35)] transition-shadow duration-500"
                   >
-                    <Box className="w-3.5 h-3.5" />
-                    <span>3D Twin</span>
-                  </button>
+                    <h3 className="font-display text-lg font-bold text-[#1B1B1B]">{card.title}</h3>
+                    <p className="text-sm text-[#5F6B66] leading-relaxed mt-2 min-h-[44px]">{card.desc}</p>
+                    <div className="relative w-36 h-36 mx-auto my-6">
+                      <span className="absolute -inset-2 rounded-full border-2 border-dashed border-[#EE7A12]/40 group-hover:rotate-90 transition-transform duration-[1.5s]" />
+                      <img src={card.image} alt={card.alt} referrerPolicy="no-referrer" className="relative w-full h-full rounded-full object-cover group-hover:scale-105 transition-transform duration-700" />
+                    </div>
+                    <span className="text-sm font-bold text-[#EE7A12] inline-flex items-center gap-2">
+                      {card.cta}
+                      <span className="w-6 h-6 rounded-full bg-[#EE7A12] text-white flex items-center justify-center group-hover:translate-x-1 transition-transform">
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </span>
+                  </SpotlightCard>
                 </motion.div>
               ))}
             </motion.div>
-
-            <Reveal delay={0.1} className="flex flex-wrap items-center gap-3">
-              <Magnetic strength={0.18}>
-                <motion.button
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.97 }}
-                  type="button"
-                  onClick={() => {
-                    runAutoMatching();
-                    onOpenTab('bengaluruMap');
-                  }}
-                  className="btn-sheen min-h-[46px] px-5 py-2 rounded-full bg-[#154334] hover:bg-[#0C251D] text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_12px_28px_-12px_rgba(12,37,29,0.7)] transition-colors cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-[#F5A623]" />
-                  <span>Match &amp; Dispatch Now</span>
-                </motion.button>
-              </Magnetic>
-
-              <button
-                type="button"
-                onClick={() => onOpenTab('areaPool')}
-                className="group min-h-[46px] px-4 py-2 rounded-full text-sm font-semibold text-[#C86D0B] hover:text-[#154334] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Inspect Area Pool</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-              </button>
-            </Reveal>
           </div>
         </section>
 
-        {/* 3. MODULE SHOWCASE — spotlight cards */}
-        <section className="space-y-8">
+        {/* 4. LIVE CAUSES — active batches with safe-time progress */}
+        <section className="py-24 space-y-12">
           <Reveal className="flex items-end justify-between gap-6">
-            <div className="space-y-2 max-w-xl">
-              <div className="text-xs font-semibold text-[#C86D0B] uppercase tracking-[0.14em]">
-                Explore Live Modules
-              </div>
-              <h2 className="font-display text-3xl lg:text-[2.4rem] font-bold text-[#16241E] leading-[1.1] tracking-tight">
-                Three connected lenses on every evening rescue.
+            <div className="space-y-3 max-w-xl">
+              <Eyebrow>Live rescues</Eyebrow>
+              <h2 className="font-display text-[2.6rem] font-bold text-[#1B1B1B] leading-[1.1] tracking-tight">
+                Batches waiting for a table tonight
               </h2>
             </div>
-            <p className="text-sm text-[#4B5D54] max-w-xs leading-relaxed">
-              All modules read from one shared live store — every change ripples everywhere instantly.
-            </p>
+            <OrangeButton
+              onClick={() => {
+                runAutoMatching();
+                onOpenTab('bengaluruMap');
+              }}
+            >
+              Match &amp; dispatch now
+            </OrangeButton>
           </Reveal>
 
           <motion.div
@@ -745,83 +673,236 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
             initial="hidden"
             whileInView="show"
             viewport={{ once: true, margin: '-80px' }}
-            className="grid grid-cols-3 gap-5"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-5"
           >
-            {moduleCards.map((card, i) => {
-              const Icon = card.icon;
+            {liveData.activeBatches.map(({ batch, spoilage }, i) => {
+              const pct = Math.max(0, Math.min(100, (spoilage.safeTimeLeftMinutes / 240) * 100));
               return (
-                <motion.div key={card.title} variants={staggerChild}>
-                  <SpotlightCard
-                    onClick={card.onClick}
-                    className="group editorial-card !rounded-3xl p-2.5 cursor-pointer h-full"
-                  >
-                    <div className="relative h-44 rounded-[18px] overflow-hidden">
-                      <img
-                        src={card.image}
-                        alt={card.alt}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover scale-105 group-hover:scale-[1.15] transition-transform duration-[1.2s] ease-[cubic-bezier(0.16,1,0.3,1)]"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0B221A]/70 via-transparent to-transparent" />
-                      <span className="absolute top-3 left-3 font-mono text-[11px] font-bold text-white/90 glass-dark rounded-full px-2 py-0.5 border border-white/10">
-                        0{i + 1}
-                      </span>
-                      <span className="absolute bottom-3 left-3 w-9 h-9 rounded-xl glass flex items-center justify-center">
-                        <Icon className="w-4.5 h-4.5 text-[#154334]" />
-                      </span>
+                <motion.div key={batch.id} variants={staggerChild} whileHover={{ y: -6 }} className="group rounded-[22px] bg-white overflow-hidden shadow-[0_10px_30px_-18px_rgba(27,15,6,0.3)]">
+                  <div className="relative h-40 overflow-hidden">
+                    <img src={CAUSE_PHOTOS[i % CAUSE_PHOTOS.length]} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-[1.2s]" />
+                    <span className="absolute top-3 left-3 rounded-full bg-white/95 px-2.5 py-1">
+                      <StatusIndicator status={spoilage.status} compact />
+                    </span>
+                  </div>
+                  <div className="p-5 space-y-3">
+                    <div>
+                      <div className="font-mono text-[11px] text-[#8A938E]">{batch.id} · {spoilage.tempC}°C</div>
+                      <h3 className="font-display font-bold text-[#1B1B1B] truncate">{batch.restaurantName}</h3>
+                      <p className="text-xs text-[#5F6B66] truncate">{batch.dishSummary}</p>
                     </div>
-                    <div className="p-3 pt-4 space-y-1.5">
-                      <h3 className="font-display text-lg font-bold text-[#16241E]">{card.title}</h3>
-                      <p className="text-xs text-[#4B5D54] leading-relaxed">{card.desc}</p>
-                      <div className="pt-2 text-xs font-bold text-[#C86D0B] group-hover:text-[#154334] inline-flex items-center gap-1.5 transition-colors">
-                        <span>{card.cta}</span>
-                        <span className="w-6 h-6 rounded-full bg-[#E68A12] group-hover:bg-[#154334] text-white flex items-center justify-center transition-all duration-500 group-hover:translate-x-1">
-                          <ArrowRight className="w-3 h-3" />
-                        </span>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-[11px] font-semibold">
+                        <span className="text-[#5F6B66]">Safe time left</span>
+                        <span className="text-[#EE7A12]">{spoilage.safeTimeLeftMinutes} min</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[#F4F1EB] overflow-hidden">
+                        <motion.div
+                          className="h-full rounded-full bg-[#EE7A12]"
+                          initial={{ width: 0 }}
+                          whileInView={{ width: `${pct}%` }}
+                          viewport={{ once: true }}
+                          transition={{ duration: 1.4, ease: EASE_PREMIUM }}
+                        />
+                      </div>
+                      <div className="flex justify-between text-[11px] text-[#8A938E]">
+                        <span>{batch.confirmedServings || batch.expectedServings} servings</span>
+                        <span>{batch.stage}</span>
                       </div>
                     </div>
-                  </SpotlightCard>
+                    <button
+                      type="button"
+                      onClick={() => onOpenBatchTwin(batch.id)}
+                      className="w-full min-h-[40px] rounded-full bg-[#EE7A12]/10 text-[#D96A08] group-hover:bg-[#EE7A12] group-hover:text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors duration-300 cursor-pointer"
+                    >
+                      <Box className="w-3.5 h-3.5" /> Open 3D twin
+                    </button>
+                  </div>
                 </motion.div>
               );
             })}
           </motion.div>
         </section>
 
-        {/* 4. ROLE DESKS — dark band */}
-        <Reveal>
-          <section className="relative overflow-hidden rounded-[28px] bg-gradient-to-br from-[#154334] via-[#0F2D23] to-[#0C251D] px-10 py-9 text-white">
-            <div aria-hidden="true" className="absolute -right-20 -top-24 w-80 h-80 rounded-full bg-[#F5A623]/20 blur-3xl" />
-            <div aria-hidden="true" className="absolute -left-10 -bottom-32 w-72 h-72 rounded-full bg-[#4ADE80]/10 blur-3xl" />
-            <div className="relative flex items-center justify-between gap-8">
-              <div className="space-y-1.5 max-w-md">
-                <h2 className="font-display text-2xl font-bold tracking-tight">Step into any role desk.</h2>
-                <p className="text-sm text-[#C7DDD4]">
-                  Every upload, match, QR scan or hub recheck syncs instantly across all five roles.
-                </p>
-              </div>
+        {/* 5. ORANGE MARQUEE BAND */}
+        <section className="mx-[calc(50%-50vw)] bg-[#EE7A12] -rotate-1 py-5 shadow-[0_20px_40px_-20px_rgba(238,122,18,0.6)]">
+          <Marquee speed={30}>
+            {['Food safety first', 'Zero waste evenings', 'Temple annadana', 'Vriddhashram meals', 'Anathashram support', 'Live 3D twin'].map((w) => (
+              <span key={w} className="mx-8 inline-flex items-center gap-8 font-display text-3xl font-bold text-white whitespace-nowrap">
+                {w}
+                <Sparkles className="w-6 h-6 text-[#FFE2B8]" />
+              </span>
+            ))}
+          </Marquee>
+        </section>
 
-              <div className="flex flex-wrap justify-end items-center gap-2.5">
-                {roleShortcuts.map(([role, label, Icon]) => (
-                  <motion.button
-                    key={role}
-                    whileHover={{ y: -3 }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={{ type: 'spring', stiffness: 400, damping: 20 }}
-                    type="button"
-                    onClick={() => onSelectRole(role)}
-                    className="group min-h-[44px] pl-1.5 pr-4 py-1.5 rounded-full bg-white/8 hover:bg-white border border-white/15 hover:border-white text-white hover:text-[#154334] text-xs font-semibold inline-flex items-center gap-2 transition-colors duration-300 cursor-pointer whitespace-nowrap"
-                  >
-                    <span className="w-8 h-8 rounded-full bg-[#F5A623]/20 group-hover:bg-[#FEF1DC] flex items-center justify-center transition-colors">
-                      <Icon className="w-4 h-4 text-[#F5A623] group-hover:text-[#C86D0B]" />
+        {/* 6. IMPACT — why we stand out */}
+        <section className="py-24 grid grid-cols-12 gap-12 items-center">
+          <Reveal className="col-span-5 relative">
+            <div className="relative w-full aspect-square max-w-[440px] mx-auto">
+              <div className="absolute inset-0 rounded-full bg-[#FEF1DC]" />
+              <img src={PHOTO_HUB_CHECK} alt="Food safety coordinator checking dal temperature at the hub" referrerPolicy="no-referrer" className="absolute inset-6 w-[calc(100%-3rem)] h-[calc(100%-3rem)] rounded-full object-cover" />
+              <motion.img
+                animate={{ y: [0, -10, 0] }}
+                transition={{ duration: 5, repeat: Infinity, ease: 'easeInOut' }}
+                src={PHOTO_KITCHEN_TRAYS}
+                alt="Fresh South Indian meal trays"
+                referrerPolicy="no-referrer"
+                className="absolute -right-2 bottom-6 w-32 h-32 rounded-full object-cover ring-[6px] ring-[#FAF8F3] shadow-xl"
+              />
+            </div>
+          </Reveal>
+          <div className="col-span-7 space-y-8">
+            <Reveal className="space-y-3">
+              <Eyebrow>Why we stand out</Eyebrow>
+              <h2 className="font-display text-[2.6rem] font-bold text-[#1B1B1B] leading-[1.1] tracking-tight">
+                Rules a photo can never override
+              </h2>
+              <p className="text-[15px] text-[#5F6B66] leading-relaxed max-w-lg">
+                AI helps estimate dishes and servings, but only cooked time, temperature and
+                sensors decide if food is safe. Expired batches never reach a plate.
+              </p>
+            </Reveal>
+            <motion.div
+              variants={staggerParent}
+              initial="hidden"
+              whileInView="show"
+              viewport={{ once: true }}
+              className="grid grid-cols-3 gap-4"
+            >
+              {(
+                [
+                  [liveData.confirmedServings, 'Confirmed servings', Utensils],
+                  [liveData.openRequestsCount, 'Open centre requests', Users],
+                  [240, 'Max danger minutes', Clock],
+                ] as const
+              ).map(([value, label, Icon]) => (
+                <motion.div key={label} variants={staggerChild} className="editorial-card !rounded-[20px] p-5">
+                  <Icon className="w-6 h-6 text-[#EE7A12]" />
+                  <div className="font-display text-3xl font-bold text-[#1B1B1B] mt-3">
+                    <AnimatedNumber value={value} />
+                    <span className="text-[#EE7A12]">+</span>
+                  </div>
+                  <div className="text-xs text-[#5F6B66] mt-1">{label}</div>
+                </motion.div>
+              ))}
+            </motion.div>
+          </div>
+        </section>
+
+        {/* 7. STEP-BY-STEP PROCESS */}
+        <section className="relative mx-[calc(50%-50vw)] bg-[#F1ECE3] py-24">
+          <div className="max-w-7xl mx-auto px-6 lg:px-10 space-y-14">
+            <Reveal className="text-center max-w-xl mx-auto space-y-3">
+              <Eyebrow center>How it works</Eyebrow>
+              <h2 className="font-display text-[2.6rem] font-bold text-[#1B1B1B] leading-[1.1] tracking-tight">
+                Step-by-step rescue process
+              </h2>
+            </Reveal>
+            <motion.div
+              variants={staggerParent}
+              initial="hidden"
+              whileInView="show"
+              viewport={{ once: true, margin: '-80px' }}
+              className="relative grid grid-cols-4 gap-6"
+            >
+              <div className="absolute left-[12%] right-[12%] top-[60px] border-t-2 border-dashed border-[#EE7A12]/40" aria-hidden="true" />
+              {(
+                [
+                  ['Flag surplus', 'Kitchens flag expected food 2–3 hours before closing.', PHOTO_KITCHEN_TRAYS, 'restaurant'],
+                  ['Confirm & photo', 'At closing, a photo and cooked time confirm each batch.', PHOTO_COMMUNITY_FEAST, 'restaurant'],
+                  ['Safe match', 'Safety rules first, then urgency, distance and fit.', PHOTO_HUB_CHECK, 'hub'],
+                  ['Deliver warm', 'Volunteers scan QR at pickup and drop-off.', PHOTO_VOLUNTEER_SCOOTER, 'driver'],
+                ] as const
+              ).map(([title, desc, img, role], i) => (
+                <motion.button
+                  key={title}
+                  type="button"
+                  variants={staggerChild}
+                  onClick={() => onSelectRole(role)}
+                  className="group relative text-center cursor-pointer"
+                >
+                  <div className="relative w-[120px] h-[120px] mx-auto">
+                    <img src={img} alt="" referrerPolicy="no-referrer" className="w-full h-full rounded-full object-cover ring-[6px] ring-white shadow-lg group-hover:scale-105 transition-transform duration-500" />
+                    <span className="absolute -top-1 -right-1 w-9 h-9 rounded-full bg-[#EE7A12] text-white font-display font-bold text-sm flex items-center justify-center ring-4 ring-[#F4F1EB]">
+                      0{i + 1}
                     </span>
-                    <span>{label}</span>
-                  </motion.button>
-                ))}
+                  </div>
+                  <h3 className="font-display font-bold text-lg text-[#1B1B1B] mt-5 group-hover:text-[#EE7A12] transition-colors">{title}</h3>
+                  <p className="text-sm text-[#5F6B66] leading-relaxed mt-1.5 max-w-[220px] mx-auto">{desc}</p>
+                </motion.button>
+              ))}
+            </motion.div>
+          </div>
+        </section>
+
+        {/* 8. ROLE DESK CTA over photo */}
+        <section className="py-24">
+          <Reveal>
+            <div className="relative overflow-hidden rounded-[28px] min-h-[300px] flex items-center">
+              <img src={PHOTO_TEMPLE_ANNADANA} alt="" referrerPolicy="no-referrer" className="absolute inset-0 w-full h-full object-cover animate-ken-burns" />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#1B0F06]/90 via-[#1B0F06]/70 to-[#1B0F06]/30" />
+              <div className="relative z-10 grid grid-cols-2 gap-10 items-center w-full px-12 py-12">
+                <div className="space-y-3 text-white">
+                  <Eyebrow light>Join the rescue</Eyebrow>
+                  <h2 className="font-display text-4xl font-bold leading-tight">Step into any role desk</h2>
+                  <p className="text-sm text-white/80 max-w-sm">
+                    Every upload, match, QR scan or hub recheck syncs instantly across all five roles.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-end gap-3">
+                  {roleShortcuts.map(([role, label, Icon]) => (
+                    <motion.button
+                      key={role}
+                      whileHover={{ y: -3 }}
+                      whileTap={{ scale: 0.96 }}
+                      type="button"
+                      onClick={() => onSelectRole(role)}
+                      className="min-h-[48px] pl-2 pr-5 rounded-full bg-white/95 hover:bg-[#EE7A12] text-[#1B1B1B] hover:text-white text-sm font-bold inline-flex items-center gap-2.5 transition-colors duration-300 cursor-pointer whitespace-nowrap group"
+                    >
+                      <span className="w-9 h-9 rounded-full bg-[#FEF1DC] group-hover:bg-white/20 flex items-center justify-center transition-colors">
+                        <Icon className="w-4 h-4 text-[#EE7A12] group-hover:text-white" />
+                      </span>
+                      {label}
+                    </motion.button>
+                  ))}
+                </div>
               </div>
             </div>
-          </section>
-        </Reveal>
+          </Reveal>
+        </section>
       </div>
     </>
   );
 };
+
+const Eyebrow: React.FC<{ children: React.ReactNode; center?: boolean; light?: boolean }> = ({
+  children,
+  center,
+  light,
+}) => (
+  <div
+    className={`flex items-center gap-2 text-xs font-bold uppercase tracking-[0.18em] ${
+      center ? 'justify-center' : ''
+    } ${light ? 'text-white' : 'text-[#1B1B1B]'}`}
+  >
+    <HeartHandshake className="w-4 h-4 text-[#EE7A12]" />
+    {children}
+  </div>
+);
+
+const OrangeButton: React.FC<{ children: React.ReactNode; onClick: () => void }> = ({
+  children,
+  onClick,
+}) => (
+  <motion.button
+    whileHover={{ scale: 1.04 }}
+    whileTap={{ scale: 0.97 }}
+    type="button"
+    onClick={onClick}
+    className="btn-sheen min-h-[50px] px-7 rounded-full bg-[#EE7A12] hover:bg-[#D96A08] text-white text-sm font-bold inline-flex items-center gap-2 shadow-[0_12px_28px_-10px_rgba(238,122,18,0.75)] transition-colors whitespace-nowrap cursor-pointer"
+  >
+    {children}
+    <ArrowRight className="w-4 h-4" />
+  </motion.button>
+);
