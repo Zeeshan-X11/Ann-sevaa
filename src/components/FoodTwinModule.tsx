@@ -9,7 +9,7 @@ import {
   AlertOctagon,
   Radio,
   Cpu,
-  ShieldAlert,
+  ArrowLeft,
 } from 'lucide-react';
 import type { FoodCategory, LiveSensorReading, ReheatEvent } from '../types';
 import {
@@ -18,7 +18,12 @@ import {
   parseLiveSensorJson,
 } from '../lib/spoilageEngine';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  localizeDiet,
+  localizeFoodCategory,
+  localizeStage,
+} from '../i18n/translations';
 import { FoodTwin3D } from './FoodTwin3D';
 import { StatusIndicator } from './StatusIndicator';
 import { QrCodeBox } from './QrCodeBox';
@@ -72,7 +77,15 @@ function playAlarmBeep(audioCtxRef: React.MutableRefObject<AudioContext | null>)
   }
 }
 
-export const FoodTwinModule: React.FC = () => {
+interface FoodTwinModuleProps {
+  deskLabel?: string;
+  onBackToDesk?: () => void;
+}
+
+export const FoodTwinModule: React.FC<FoodTwinModuleProps> = ({
+  deskLabel,
+  onBackToDesk,
+}) => {
   const {
     state,
     referenceTimeMs,
@@ -82,11 +95,34 @@ export const FoodTwinModule: React.FC = () => {
   } = useAnnaSeva();
   const t = TRANSLATIONS[state.language];
 
+  const availableBatches = useMemo(() => {
+    if (state.activeRole === 'restaurant') {
+      const restId =
+        state.activeRestaurantId ??
+        state.restaurants.find((r) => r.areaId === state.activeAreaId)?.id ??
+        'R-01';
+      return state.batches.filter((b) => b.restaurantId === restId);
+    }
+    if (state.activeRole === 'hub') {
+      return state.batches.filter(
+        (b) => b.areaId === state.activeAreaId || b.id === state.selectedTwinBatchId,
+      );
+    }
+    return state.batches;
+  }, [
+    state.activeRole,
+    state.activeRestaurantId,
+    state.activeAreaId,
+    state.selectedTwinBatchId,
+    state.restaurants,
+    state.batches,
+  ]);
+
   const selectedBatch = useMemo(
     () =>
-      state.batches.find((b) => b.id === state.selectedTwinBatchId) ??
-      state.batches[0],
-    [state.batches, state.selectedTwinBatchId],
+      availableBatches.find((b) => b.id === state.selectedTwinBatchId) ??
+      availableBatches[0],
+    [availableBatches, state.selectedTwinBatchId],
   );
 
   // Local interactive simulator parameters synced when selectedBatch changes
@@ -321,10 +357,10 @@ export const FoodTwinModule: React.FC = () => {
             <AlertOctagon className="w-6 h-6 shrink-0 mt-0.5 animate-alarm-flash" />
             <div>
               <p className="font-display font-bold text-base">
-                DO NOT SERVE — Spoilage Threshold Crossed
+                {t.foodTwin.doNotServeTitle}
               </p>
               <p className="text-sm text-white/90">
-                {metrics.statusReason} Discard immediately. This batch is blocked from matching and delivery.
+                {metrics.statusReason} {t.foodTwin.doNotServeSuffix}
               </p>
             </div>
           </div>
@@ -334,7 +370,7 @@ export const FoodTwinModule: React.FC = () => {
             className="min-h-[40px] px-3.5 py-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
           >
             {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            <span>{muted ? 'Alarm Muted' : 'Mute Alarm'}</span>
+            <span>{muted ? t.foodTwin.alarmMuted : t.foodTwin.muteAlarm}</span>
           </button>
         </div>
       )}
@@ -342,27 +378,38 @@ export const FoodTwinModule: React.FC = () => {
       {/* Top Batch Picker & Mandatory Safety Note */}
       <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
+          {onBackToDesk && (
+            <button
+              type="button"
+              onClick={onBackToDesk}
+              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#F3EFE7] text-xs font-semibold text-[#2A2F38] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#139A78]" />
+              <span>{t.nav.backTo} {deskLabel ?? t.tabs.mobileDesk}</span>
+            </button>
+          )}
           <label className="text-xs font-semibold text-[#4C5D54]" htmlFor="twin-batch-select">
-            Inspect Batch
+            {state.activeRole === 'restaurant' ? t.foodTwin.yourKitchenBatch : t.foodTwin.inspectBatch}
           </label>
-          <select
-            id="twin-batch-select"
-            value={selectedBatch?.id ?? ''}
-            onChange={(e) => openBatchTwin(e.target.value)}
-            className="min-h-[42px] px-3 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-medium text-[#17231D] focus:outline-none focus:ring-2 focus:ring-[#154334]"
-          >
-            {state.batches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.id} · {b.restaurantName} ({b.confirmedServings || b.expectedServings} serv · {b.stage})
-              </option>
-            ))}
-          </select>
+          {availableBatches.length === 0 ? (
+            <span className="text-xs font-medium text-[#6B7280] bg-[#FAF8F3] border border-[#E5DFD2] rounded-lg px-3 py-2">
+              {t.foodTwin.noKitchenBatches}
+            </span>
+          ) : (
+            <select
+              id="twin-batch-select"
+              value={selectedBatch?.id ?? ''}
+              onChange={(e) => openBatchTwin(e.target.value)}
+              className="min-h-[42px] px-3 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-medium text-[#17231D] focus:outline-none focus:ring-2 focus:ring-[#154334]"
+            >
+              {availableBatches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.id} · {b.restaurantName} ({b.confirmedServings || b.expectedServings} {t.common.servShort} · {localizeStage(b.stage, state.language)})
+                </option>
+              ))}
+            </select>
+          )}
           <StatusIndicator status={metrics.status} />
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[#6B4A08] bg-[#FEF9EC] border border-[#F0D99C] rounded-lg px-3 py-2">
-          <ShieldAlert className="w-4 h-4 shrink-0 text-[#A16A06]" />
-          <span>{t.safetyNote}</span>
         </div>
       </div>
 
@@ -388,7 +435,7 @@ export const FoodTwinModule: React.FC = () => {
                   className="min-h-[44px] px-4 py-2 rounded-lg bg-[#154334] hover:bg-[#0E3125] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                 >
                   {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                  <span>{isPlaying ? 'Pause' : 'Play'}</span>
+                  <span>{isPlaying ? t.foodTwin.pause : t.foodTwin.play}</span>
                 </button>
 
                 <div className="flex items-center gap-1 p-1 bg-[#F3EFE6] rounded-lg">
@@ -418,7 +465,7 @@ export const FoodTwinModule: React.FC = () => {
                   className="min-h-[44px] px-3 py-2 rounded-lg border border-[#E5DFD2] hover:bg-[#F3EFE6] text-xs font-semibold text-[#17231D] inline-flex items-center gap-1.5"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset 0h</span>
+                  <span>{t.foodTwin.reset0h}</span>
                 </button>
               </div>
 
@@ -430,10 +477,10 @@ export const FoodTwinModule: React.FC = () => {
                   aria-label="Toggle alarm sound"
                 >
                   {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  <span>{muted ? 'Muted' : 'Sound on'}</span>
+                  <span>{muted ? t.foodTwin.muted : t.foodTwin.soundOn}</span>
                 </button>
                 <div className="text-right tabular-nums">
-                  <div className="text-[11px] text-[#66756D]">Elapsed since cooked</div>
+                  <div className="text-[11px] text-[#66756D]">{t.foodTwin.elapsedCooked}</div>
                   <div className="font-mono text-base font-bold text-[#154334]">
                     {formatHoursMins(elapsedMinutes)} / 12h
                   </div>
@@ -485,7 +532,7 @@ export const FoodTwinModule: React.FC = () => {
                   ? formatHoursMins(metrics.safeTimeLeftMinutes)
                   : '0m'}
               </div>
-              <div className="text-[11px] text-[#66756D] mt-0.5">Until 240m limit</div>
+              <div className="text-[11px] text-[#66756D] mt-0.5">{t.foodTwin.until240m}</div>
             </div>
 
             <div className="bg-white border border-[#E5DFD2] rounded-xl p-3.5">
@@ -495,8 +542,8 @@ export const FoodTwinModule: React.FC = () => {
               </div>
               <div className="text-[11px] text-[#66756D] mt-0.5">
                 {metrics.tempC >= 5 && metrics.tempC <= 60
-                  ? 'Inside 5–60°C danger zone'
-                  : 'Above 60°C hot zone'}
+                  ? t.foodTwin.insideDangerZone
+                  : t.foodTwin.above60Hot}
               </div>
             </div>
 
@@ -506,7 +553,7 @@ export const FoodTwinModule: React.FC = () => {
                 {metrics.dangerMinutes}m
               </div>
               <div className="text-[11px] text-[#66756D] mt-0.5">
-                Limit: 120m amber · 240m red
+                120m · 240m
               </div>
             </div>
 
@@ -516,7 +563,7 @@ export const FoodTwinModule: React.FC = () => {
                 {metrics.gasIndex.toFixed(0)}/100
               </div>
               <div className="text-[11px] text-[#66756D] mt-0.5">
-                RH {metrics.humidity}% · {dataSource === 'live' ? 'Live sensor' : 'Simulated'}
+                RH {metrics.humidity}% · {dataSource === 'live' ? t.foodTwin.liveDevice : t.foodTwin.simulated}
               </div>
             </div>
           </div>
@@ -527,7 +574,7 @@ export const FoodTwinModule: React.FC = () => {
             <div className="bg-white border border-[#E5DFD2] rounded-xl p-4">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="font-display text-sm font-semibold text-[#17231D]">
-                  Cooling Curve (°C) · 5–60°C Danger Band
+                  {t.foodTwin.coolingCurveTitle}
                 </h3>
                 <span className="font-mono text-xs text-[#66756D] tabular-nums">
                   k={covered ? '0.012' : '0.020'}
@@ -589,10 +636,10 @@ export const FoodTwinModule: React.FC = () => {
             <div className="bg-white border border-[#E5DFD2] rounded-xl p-4">
               <div className="flex items-center justify-between mb-2">
                 <h3 className="font-display text-sm font-semibold text-[#17231D]">
-                  VOC Gas Index (0–100) Over Time
+                  {t.foodTwin.gasCurveTitle}
                 </h3>
                 <span className="font-mono text-xs text-[#66756D] tabular-nums">
-                  Alert ≥ 65
+                  {t.foodTwin.alertThreshold}
                 </span>
               </div>
               <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto">
@@ -648,7 +695,7 @@ export const FoodTwinModule: React.FC = () => {
           <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm font-semibold text-[#17231D]">
-                Sensor Data Source
+                {t.foodTwin.sensorSourceTitle}
               </h3>
               <div className="flex items-center gap-1 p-1 bg-[#F3EFE6] rounded-lg">
                 <button
@@ -664,7 +711,7 @@ export const FoodTwinModule: React.FC = () => {
                   }`}
                 >
                   <Cpu className="w-3.5 h-3.5" />
-                  <span>Simulated</span>
+                  <span>{t.foodTwin.simulated}</span>
                 </button>
                 <button
                   type="button"
@@ -676,7 +723,7 @@ export const FoodTwinModule: React.FC = () => {
                   }`}
                 >
                   <Radio className="w-3.5 h-3.5" />
-                  <span>Live device</span>
+                  <span>{t.foodTwin.liveDevice}</span>
                 </button>
               </div>
             </div>
@@ -684,7 +731,7 @@ export const FoodTwinModule: React.FC = () => {
             {dataSource === 'live' && (
               <div className="space-y-2.5 pt-1">
                 <p className="text-xs text-[#4C5D54]">
-                  Paste a live IoT reading JSON below. High gas readings can escalate status to amber or red, never make it safer.
+                  {t.foodTwin.liveJsonHint}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -692,21 +739,21 @@ export const FoodTwinModule: React.FC = () => {
                     onClick={() => handleApplyPreset('safe')}
                     className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-[#E5DFD2] hover:bg-[#F3EFE6]"
                   >
-                    Test Safe Packet
+                    {t.status.SAFE}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleApplyPreset('warn')}
                     className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-[#E5DFD2] hover:bg-[#F3EFE6]"
                   >
-                    Test High-Gas Amber
+                    {t.status.USE_NOW}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleApplyPreset('red')}
                     className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-[#FCA5A5] text-[#B91C1C] hover:bg-[#FEF2F2]"
                   >
-                    Test Critical Red
+                    {t.status.DO_NOT_SERVE}
                   </button>
                 </div>
                 <textarea
@@ -723,7 +770,7 @@ export const FoodTwinModule: React.FC = () => {
                   onClick={handleApplyLiveJson}
                   className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#154334] hover:bg-[#0E3125] text-white text-xs font-semibold transition-colors"
                 >
-                  Apply Live Device Reading
+                  {t.foodTwin.applyLiveReading}
                 </button>
               </div>
             )}
@@ -732,13 +779,13 @@ export const FoodTwinModule: React.FC = () => {
           {/* Food & Environment Parameters */}
           <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 space-y-3.5">
             <h3 className="font-display text-sm font-semibold text-[#17231D]">
-              Simulation Parameters
+              {t.foodTwin.simParamsTitle}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-[#4C5D54] mb-1">
-                  Food Type
+                  {t.foodTwin.foodTypeLabel}
                 </label>
                 <select
                   value={foodCategory}
@@ -747,7 +794,7 @@ export const FoodTwinModule: React.FC = () => {
                 >
                   {FOOD_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
-                      {cat}
+                      {localizeFoodCategory(cat, state.language)}
                     </option>
                   ))}
                 </select>
@@ -755,7 +802,7 @@ export const FoodTwinModule: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-medium text-[#4C5D54] mb-1">
-                  Cooked Time
+                  {t.foodTwin.cookedTimeLabel}
                 </label>
                 <input
                   type="time"
@@ -767,7 +814,7 @@ export const FoodTwinModule: React.FC = () => {
 
               <div>
                 <label className="block text-xs font-medium text-[#4C5D54] mb-1">
-                  Vessel Lid
+                  {t.foodTwin.vesselLidLabel}
                 </label>
                 <div className="grid grid-cols-2 gap-1 p-1 bg-[#F3EFE6] rounded-lg">
                   <button
@@ -777,7 +824,7 @@ export const FoodTwinModule: React.FC = () => {
                       covered ? 'bg-white text-[#154334] shadow-xs' : 'text-[#4C5D54]'
                     }`}
                   >
-                    Covered
+                    {t.foodTwin.covered}
                   </button>
                   <button
                     type="button"
@@ -786,14 +833,14 @@ export const FoodTwinModule: React.FC = () => {
                       !covered ? 'bg-white text-[#154334] shadow-xs' : 'text-[#4C5D54]'
                     }`}
                   >
-                    Uncovered
+                    {t.foodTwin.uncovered}
                   </button>
                 </div>
               </div>
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-[#4C5D54]">Start Temp</span>
+                  <span className="text-[#4C5D54]">{t.foodTwin.startTempLabel}</span>
                   <span className="font-mono font-semibold tabular-nums">{startTempC}°C</span>
                 </div>
                 <input
@@ -808,7 +855,7 @@ export const FoodTwinModule: React.FC = () => {
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-[#4C5D54]">Room Temp</span>
+                  <span className="text-[#4C5D54]">{t.foodTwin.roomTempLabel}</span>
                   <span className="font-mono font-semibold tabular-nums">{roomTempC}°C</span>
                 </div>
                 <input
@@ -823,7 +870,7 @@ export const FoodTwinModule: React.FC = () => {
 
               <div className="sm:col-span-2">
                 <div className="flex justify-between text-xs mb-1">
-                  <span className="text-[#4C5D54]">Ambient Humidity</span>
+                  <span className="text-[#4C5D54]">{t.foodTwin.ambientHumidityLabel}</span>
                   <span className="font-mono font-semibold tabular-nums">{humidity}% RH</span>
                 </div>
                 <input
@@ -840,9 +887,9 @@ export const FoodTwinModule: React.FC = () => {
             {/* Reheat Demonstration Button */}
             <div className="pt-2 border-t border-[#E5DFD2] flex flex-wrap items-center justify-between gap-2">
               <div className="text-xs text-[#4C5D54]">
-                Reheating raises temperature, <strong>never resets danger clock</strong>
+                {t.foodTwin.reheatRuleNote}
                 {reheatEvents.length > 0 && (
-                  <span className="font-mono text-[#A16A06]"> · {reheatEvents.length}x reheated</span>
+                  <span className="font-mono text-[#A16A06]"> · {reheatEvents.length}x</span>
                 )}
               </div>
               <button
@@ -851,7 +898,7 @@ export const FoodTwinModule: React.FC = () => {
                 className="min-h-[40px] px-3.5 py-2 rounded-lg border border-[#C9880C] text-[#8E5B05] hover:bg-[#FEF9EC] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Flame className="w-3.5 h-3.5" />
-                <span>Reheat to 82°C</span>
+                <span>{t.foodTwin.reheatBtn}</span>
               </button>
             </div>
           </div>
@@ -861,7 +908,7 @@ export const FoodTwinModule: React.FC = () => {
             <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 flex items-center justify-between gap-4">
               <div className="space-y-1 min-w-0">
                 <div className="text-xs text-[#66756D]">
-                  {selectedBatch.id} · {selectedBatch.stage} · {selectedBatch.diet === 'veg' ? t.common.veg : t.common.nonVeg}
+                  {selectedBatch.id} · {localizeStage(selectedBatch.stage, state.language)} · {localizeDiet(selectedBatch.diet, state.language)}
                 </div>
                 <h4 className="font-display font-semibold text-base text-[#17231D] truncate">
                   {selectedBatch.restaurantName}
@@ -870,7 +917,7 @@ export const FoodTwinModule: React.FC = () => {
                   {selectedBatch.dishSummary}
                 </p>
                 <p className="text-xs text-[#66756D] tabular-nums">
-                  {selectedBatch.confirmedServings || selectedBatch.expectedServings} servings · Window {selectedBatch.pickupWindowStart}–{selectedBatch.pickupWindowEnd}
+                  {selectedBatch.confirmedServings || selectedBatch.expectedServings} {t.common.servings} · {selectedBatch.pickupWindowStart}–{selectedBatch.pickupWindowEnd}
                 </p>
               </div>
               <QrCodeBox value={selectedBatch.id} size={76} label={selectedBatch.id} />

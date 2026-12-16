@@ -2,44 +2,83 @@ import React, { useMemo, useState } from 'react';
 import {
   Box,
   CheckCircle2,
+  Clock,
   OctagonAlert,
-  ShieldAlert,
+  PackageCheck,
   Thermometer,
   Truck,
+  Warehouse,
 } from 'lucide-react';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import { BENGALURU_AREAS } from '../store/dataAccess';
+import {
+  TRANSLATIONS,
+  localizeAreaName,
+  localizeDiet,
+  localizeJobStatus,
+  localizeStage,
+} from '../i18n/translations';
 import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import { StatusIndicator } from './StatusIndicator';
 import { QrCodeBox } from './QrCodeBox';
+import { ThaliTwinVignette } from './Illustrations';
 
 interface HubModuleProps {
   onOpenTwin: (batchId: string) => void;
 }
 
-const HUB_INSPECTION_PHOTO =
-  '/src/assets/images/bengaluru_hub_inspection_1797334427897.jpg';
-
 export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
-  const { state, referenceTimeMs, openBatchTwin, hubReviewBatch } = useAnnaSeva();
+  const {
+    state,
+    referenceTimeMs,
+    setActiveAreaId,
+    openBatchTwin,
+    hubReceiveBatch,
+    hubReviewBatch,
+  } = useAnnaSeva();
   const t = TRANSLATIONS[state.language];
+  const lang = state.language;
 
   const activeHub =
     state.hubs.find((h) => h.areaId === state.activeAreaId) ?? state.hubs[0];
+  const activeAreaId = activeHub?.areaId ?? state.activeAreaId;
 
+  const areaBatches = useMemo(
+    () => state.batches.filter((b) => b.areaId === activeAreaId),
+    [state.batches, activeAreaId],
+  );
+
+  // 1. Physically at Hub awaiting safety inspection
   const atHubBatches = useMemo(
-    () => state.batches.filter((b) => b.stage === 'At hub'),
-    [state.batches],
+    () => areaBatches.filter((b) => b.stage === 'At hub' && !b.hubRecheck),
+    [areaBatches],
   );
 
+  // 2. Sent by kitchens (Confirmed, Matched, or Picked up by driver) en route to Hub
   const incomingBatches = useMemo(
-    () => state.batches.filter((b) => b.stage === 'Picked up' || b.stage === 'Matched'),
-    [state.batches],
+    () =>
+      areaBatches.filter(
+        (b) =>
+          b.stage === 'Confirmed' ||
+          b.stage === 'Matched' ||
+          b.stage === 'Picked up',
+      ),
+    [areaBatches],
   );
 
-  const recentlyChecked = useMemo(
-    () => state.batches.filter((b) => Boolean(b.hubRecheck)),
-    [state.batches],
+  // 3. Verified & stored in Hub Pool awaiting Ashram/Centre/Individual dispatch
+  const verifiedPoolBatches = useMemo(
+    () =>
+      areaBatches.filter(
+        (b) => b.stage === 'At hub' && b.hubRecheck?.decision === 'accepted',
+      ),
+    [areaBatches],
+  );
+
+  // 4. Step A pre-closing expected notices from kitchens
+  const expectedBatches = useMemo(
+    () => areaBatches.filter((b) => b.stage === 'Expected'),
+    [areaBatches],
   );
 
   // Per-batch recheck inputs
@@ -50,52 +89,151 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
 
   return (
     <div className="space-y-3.5 md:space-y-6">
-      {/* Documentary Hub Banner + Mandatory Safety Note (Compact on mobile, split on desktop) */}
+      {/* Light Architectural Hub Banner */}
       <div className="editorial-card overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-12">
-          <div className="hidden md:block md:col-span-4 relative min-h-[150px]">
-            <img
-              src={HUB_INSPECTION_PHOTO}
-              alt="Hub food safety coordinator checking hot dal temperature with a digital probe"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+          <div className="hidden md:flex md:col-span-4 bg-[#EFF7F4] border-r border-[#DCECE5] items-center justify-center p-4">
+            <ThaliTwinVignette className="max-w-[200px]" />
           </div>
           <div className="md:col-span-8 p-3.5 md:p-5 flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-2.5">
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={HUB_INSPECTION_PHOTO}
-                  alt="Hub temperature check"
-                  referrerPolicy="no-referrer"
-                  className="md:hidden w-12 h-12 rounded-xl object-cover shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="text-[11px] text-[#66756D] truncate">
-                    {activeHub?.neighbourhood} · Lead: {activeHub?.managerName}
-                  </div>
-                  <h2 className="font-display text-base md:text-xl font-bold text-[#154334] leading-tight truncate">
-                    {activeHub?.name ?? t.hub.heading}
-                  </h2>
+              <div className="min-w-0">
+                <div className="text-[11px] text-[#6B7280] truncate">
+                  {activeHub?.name} · {activeHub?.neighbourhood} · {activeHub?.managerName}
                 </div>
+                <h2 className="font-display text-base md:text-xl font-bold text-[#2A2F38] leading-tight truncate">
+                  {t.hub.heading}
+                </h2>
               </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#4B5D54] shrink-0">
+              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#4A5260] shrink-0">
                 <span>
-                  Hub <strong className="text-[#154334]">{atHubBatches.length}</strong>
+                  {t.roles.hub}{' '}
+                  <strong className="text-[#139A78]">
+                    {atHubBatches.length + verifiedPoolBatches.length}
+                  </strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  In <strong className="text-[#C86D0B]">{incomingBatches.length}</strong>
+                  {t.common.active}{' '}
+                  <strong className="text-[#EA6C53]">{incomingBatches.length}</strong>
                 </span>
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#FFF9EF] border border-[#F5A623]/40 px-3 py-2 text-[11px] md:text-xs font-medium text-[#6B4A08] flex items-center gap-2">
-              <ShieldAlert className="w-4 h-4 text-[#C86D0B] shrink-0" />
-              <span>{t.safetyNote}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EAE6DD]">
+              <select
+                value={state.activeAreaId}
+                onChange={(e) => setActiveAreaId(e.target.value)}
+                aria-label={t.landing.neighbourhood}
+                className="min-h-[38px] px-2.5 py-1 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] text-xs font-semibold text-[#2A2F38]"
+              >
+                {BENGALURU_AREAS.map((area) => (
+                  <option key={area.id} value={area.id}>
+                    {localizeAreaName(area.id, area.name, lang)}
+                  </option>
+                ))}
+              </select>
+
+              <div className="text-[11px] font-mono text-[#6B7280] tabular-nums">
+                {t.areaPool.capLabel}:{' '}
+                <strong className="text-[#2A2F38]">
+                  {activeHub?.capacityServings ?? 450} {t.common.servShort}
+                </strong>
+              </div>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Incoming & Kitchen-Sent Batches (Confirmed, Matched, Picked up) */}
+      <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 md:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display text-base font-bold text-[#154334] inline-flex items-center gap-2">
+            <Truck className="w-4.5 h-4.5" />
+            <span>
+              {t.hub.incomingTitle} ({incomingBatches.length})
+            </span>
+          </h3>
+        </div>
+
+        {incomingBatches.length === 0 ? (
+          <p className="text-xs text-[#66756D]">{t.hub.noIncoming}</p>
+        ) : (
+          <div className="divide-y divide-[#E5DFD2]">
+            {incomingBatches.map((b) => {
+              const sp = evaluateBatchSpoilage(b, referenceTimeMs);
+              const linkedJob = state.deliveries.find(
+                (j) =>
+                  j.batchId === b.id &&
+                  j.status !== 'Cancelled' &&
+                  j.status !== 'Delivered',
+              );
+
+              return (
+                <div
+                  key={b.id}
+                  className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#66756D]">
+                      <span className="font-mono font-bold text-[#154334]">{b.id}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-[#17231D]">
+                        {localizeStage(b.stage, lang)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {b.confirmedServings} {t.common.servings} ({localizeDiet(b.diet, lang)})
+                      </span>
+                      {linkedJob && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            {t.hub.driverAssigned}:{' '}
+                            <strong className="text-[#17231D]">{linkedJob.driverName}</strong> (
+                            {localizeJobStatus(linkedJob.status, lang)})
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="font-display font-semibold text-sm text-[#17231D]">
+                      {b.restaurantName} — {b.dishSummary}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums text-[#4C5D54]">
+                      <StatusIndicator status={sp.status} compact />
+                      <span className="font-mono">
+                        {sp.tempC}°C · {t.common.safeLeft} {sp.safeTimeLeftMinutes}m
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => hubReceiveBatch(b.id)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#139A78] hover:bg-[#0F7D61] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <PackageCheck className="w-3.5 h-3.5" />
+                      <span>{t.hub.markArrived}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        openBatchTwin(b.id);
+                        onOpenTwin(b.id);
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#D8D1C2] hover:border-[#154334] text-[#154334] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      <span>{t.common.inspect3d}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* At-Hub Safety Recheck Queue */}
@@ -105,8 +243,8 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
         </h3>
 
         {atHubBatches.length === 0 ? (
-          <div className="bg-white border border-[#E5DFD2] rounded-xl p-8 text-center text-sm text-[#66756D]">
-            All batches at the hub have been inspected and dispatched. Incoming Leg 1 pickups will appear here as drivers drop them off.
+          <div className="bg-white border border-[#E5DFD2] rounded-xl p-6 text-center text-sm text-[#66756D]">
+            {t.hub.emptyQueue}
           </div>
         ) : (
           atHubBatches.map((batch) => {
@@ -116,7 +254,10 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
             const pkgOk = pkgChecks[batch.id] ?? true;
             const note = notesInputs[batch.id] ?? '';
             const linkedJob = state.deliveries.find(
-              (j) => j.batchId === batch.id && j.status === 'At Hub',
+              (j) =>
+                j.batchId === batch.id &&
+                j.status === 'At Hub' &&
+                j.stops.some((s) => s.kind === 'dropoff-centre'),
             );
 
             return (
@@ -131,11 +272,16 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                       <div className="flex flex-wrap items-center gap-2 text-xs text-[#66756D]">
                         <span className="font-mono font-bold text-[#154334]">{batch.id}</span>
                         <span aria-hidden="true">·</span>
-                        <span>{batch.confirmedServings} servings ({batch.diet})</span>
+                        <span>
+                          {batch.confirmedServings} {t.common.servings} ({localizeDiet(batch.diet, lang)})
+                        </span>
                         {linkedJob && (
                           <>
                             <span aria-hidden="true">·</span>
-                            <span>Destination: <strong className="text-[#17231D]">{linkedJob.centreName}</strong></span>
+                            <span>
+                              {t.hub.destination}:{' '}
+                              <strong className="text-[#17231D]">{linkedJob.centreName}</strong>
+                            </span>
                           </>
                         )}
                       </div>
@@ -145,11 +291,17 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                       <div className="flex flex-wrap items-center gap-3 text-xs tabular-nums">
                         <StatusIndicator status={sp.status} compact />
                         <span aria-hidden="true">·</span>
-                        <span>Danger clock: <strong className="font-mono">{sp.dangerMinutes}m</strong></span>
+                        <span>
+                          {t.common.dangerClock}: <strong className="font-mono">{sp.dangerMinutes}m</strong>
+                        </span>
                         <span aria-hidden="true">·</span>
-                        <span>Safe left: <strong className="font-mono">{sp.safeTimeLeftMinutes}m</strong></span>
+                        <span>
+                          {t.common.safeLeft}: <strong className="font-mono">{sp.safeTimeLeftMinutes}m</strong>
+                        </span>
                         <span aria-hidden="true">·</span>
-                        <span>Gas index: <strong className="font-mono">{sp.gasIndex}/100</strong></span>
+                        <span>
+                          {t.common.gasIndex}: <strong className="font-mono">{sp.gasIndex}/100</strong>
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -160,10 +312,10 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                       openBatchTwin(batch.id);
                       onOpenTwin(batch.id);
                     }}
-                    className="min-h-[42px] px-3.5 py-2 rounded-lg border border-[#154334] text-[#154334] hover:bg-[#E6F0EC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="min-h-[42px] px-3.5 py-2 rounded-lg border border-[#154334] text-[#154334] hover:bg-[#E6F0EC] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Box className="w-4 h-4" />
-                    <span>Inspect 3D Twin</span>
+                    <span>{t.hub.inspectTwinBtn}</span>
                   </button>
                 </div>
 
@@ -171,7 +323,7 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
                   <div className="sm:col-span-3">
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Probe Temp (°C)
+                      {t.hub.probeTemp}
                     </label>
                     <div className="relative">
                       <Thermometer className="w-4 h-4 text-[#4C5D54] absolute left-2.5 top-3" />
@@ -192,7 +344,7 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
 
                   <div className="sm:col-span-3">
                     <div className="text-xs font-semibold text-[#4C5D54] mb-1">
-                      Look &amp; Aroma Check
+                      {t.hub.lookAroma}
                     </div>
                     <div className="grid grid-cols-2 gap-1 p-1 bg-[#F3EFE6] rounded-lg">
                       <button
@@ -202,7 +354,7 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                           visualOk ? 'bg-white text-[#146C38] shadow-xs' : 'text-[#4C5D54]'
                         }`}
                       >
-                        Fresh
+                        {t.hub.fresh}
                       </button>
                       <button
                         type="button"
@@ -211,14 +363,14 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                           !visualOk ? 'bg-[#B91C1C] text-white' : 'text-[#4C5D54]'
                         }`}
                       >
-                        Concern
+                        {t.hub.concern}
                       </button>
                     </div>
                   </div>
 
                   <div className="sm:col-span-3">
                     <div className="text-xs font-semibold text-[#4C5D54] mb-1">
-                      Packaging Seal
+                      {t.hub.packagingSeal}
                     </div>
                     <div className="grid grid-cols-2 gap-1 p-1 bg-[#F3EFE6] rounded-lg">
                       <button
@@ -228,7 +380,7 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                           pkgOk ? 'bg-white text-[#146C38] shadow-xs' : 'text-[#4C5D54]'
                         }`}
                       >
-                        Intact
+                        {t.hub.intact}
                       </button>
                       <button
                         type="button"
@@ -237,14 +389,14 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                           !pkgOk ? 'bg-[#B91C1C] text-white' : 'text-[#4C5D54]'
                         }`}
                       >
-                        Damaged
+                        {t.hub.damaged}
                       </button>
                     </div>
                   </div>
 
                   <div className="sm:col-span-3">
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Inspector Notes
+                      {t.hub.inspectorNotes}
                     </label>
                     <input
                       type="text"
@@ -255,7 +407,6 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                           [batch.id]: e.target.value,
                         }))
                       }
-                      placeholder="Sealed steel vessels, fresh aroma"
                       className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-xs"
                     />
                   </div>
@@ -276,10 +427,12 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                         notes: note || 'Cleared hub safety recheck.',
                       })
                     }
-                    className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#154334] hover:bg-[#0E3125] disabled:bg-[#66756D]/40 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#154334] hover:bg-[#0E3125] disabled:bg-[#66756D]/40 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{t.hub.acceptDispatch}</span>
+                    <span>
+                      {linkedJob ? t.hub.acceptDispatch : t.hub.acceptToPool}
+                    </span>
                   </button>
 
                   <button
@@ -294,7 +447,7 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
                         notes: note || 'Rejected at Hub safety inspection.',
                       })
                     }
-                    className="min-h-[44px] px-4 py-2.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[44px] px-4 py-2.5 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#B91C1C] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <OctagonAlert className="w-4 h-4" />
                     <span>{t.hub.rejectSpoiled}</span>
@@ -306,44 +459,81 @@ export const HubModule: React.FC<HubModuleProps> = ({ onOpenTwin }) => {
         )}
       </div>
 
-      {/* Incoming Leg 1 Batches */}
-      <div className="bg-white border border-[#E5DFD2] rounded-xl p-5 space-y-3">
-        <h3 className="font-display text-base font-bold text-[#154334] inline-flex items-center gap-2">
-          <Truck className="w-4.5 h-4.5" />
-          <span>Incoming &amp; Matched Batches ({incomingBatches.length})</span>
-        </h3>
-        {incomingBatches.length === 0 ? (
-          <p className="text-xs text-[#66756D]">No batches currently inbound to the hub.</p>
-        ) : (
-          <div className="divide-y divide-[#E5DFD2]">
-            {incomingBatches.map((b) => {
+      {/* Verified & Pooled at Hub Reserve */}
+      {verifiedPoolBatches.length > 0 && (
+        <div className="bg-white border border-[#DCECE5] rounded-xl p-4 md:p-5 space-y-3">
+          <h3 className="font-display text-base font-bold text-[#139A78] inline-flex items-center gap-2">
+            <Warehouse className="w-4.5 h-4.5" />
+            <span>
+              {t.hub.verifiedPoolTitle} ({verifiedPoolBatches.length})
+            </span>
+          </h3>
+          <div className="divide-y divide-[#EAE6DD]">
+            {verifiedPoolBatches.map((b) => {
               const sp = evaluateBatchSpoilage(b, referenceTimeMs);
+              const freeServings = Math.max(0, b.confirmedServings - b.allocatedServings);
               return (
-                <div key={b.id} className="py-3 flex items-center justify-between gap-3 text-xs">
+                <div
+                  key={`pool-${b.id}`}
+                  className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
                   <div>
                     <span className="font-mono font-bold text-[#154334]">{b.id}</span> ·{' '}
-                    <strong>{b.restaurantName}</strong> · {b.confirmedServings} servings ·{' '}
-                    <span className="text-[#4C5D54]">{b.stage}</span>
+                    <strong>{b.restaurantName}</strong> — {b.dishSummary} ·{' '}
+                    <span className="font-mono font-semibold text-[#139A78]">
+                      {freeServings}/{b.confirmedServings} {t.common.free}
+                    </span>
                   </div>
                   <div className="flex items-center gap-3">
                     <StatusIndicator status={sp.status} compact />
+                    <span className="font-mono text-[#4C5D54]">
+                      {sp.safeTimeLeftMinutes}m {t.common.safeLeft}
+                    </span>
                     <button
                       type="button"
                       onClick={() => {
                         openBatchTwin(b.id);
                         onOpenTwin(b.id);
                       }}
-                      className="font-semibold text-[#154334] hover:underline"
+                      className="font-semibold text-[#154334] hover:underline cursor-pointer"
                     >
-                      3D Twin
+                      {t.common.inspect3d}
                     </button>
                   </div>
                 </div>
               );
             })}
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Pre-Closing Expected Notices from Kitchens */}
+      {expectedBatches.length > 0 && (
+        <div className="bg-white border border-[#E5DFD2] rounded-xl p-4 md:p-5 space-y-3">
+          <h3 className="font-display text-base font-bold text-[#C86D0B] inline-flex items-center gap-2">
+            <Clock className="w-4.5 h-4.5" />
+            <span>
+              {t.hub.expectedUpcoming} ({expectedBatches.length})
+            </span>
+          </h3>
+          <div className="divide-y divide-[#E5DFD2]">
+            {expectedBatches.map((b) => (
+              <div
+                key={`exp-${b.id}`}
+                className="py-2.5 flex items-center justify-between gap-3 text-xs"
+              >
+                <div>
+                  <span className="font-mono font-bold text-[#154334]">{b.id}</span> ·{' '}
+                  <strong>{b.restaurantName}</strong> — {b.dishSummary}
+                </div>
+                <span className="font-mono font-semibold text-[#C86D0B] shrink-0">
+                  ~{b.expectedServings} {t.common.servings}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

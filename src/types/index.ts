@@ -29,7 +29,7 @@ export type BatchStage =
   | 'Expired'
   | 'Cancelled';
 
-export type CentreType = 'vriddhashram' | 'anathashram' | 'temple';
+export type CentreType = 'vriddhashram' | 'anathashram' | 'temple' | 'individual';
 
 export type DriverPartnerType =
   | 'NGO Volunteer'
@@ -293,10 +293,23 @@ export interface EveningSimState {
   narrative: string;
 }
 
+export interface HubPoolSimState {
+  running: boolean;
+  paused: boolean;
+  completed: boolean;
+  step: number;
+  totalSteps: number;
+  pooledMeals: number;
+  targetMeals: number;
+  statusLabel: string;
+}
+
 export interface AnnaSevaState {
   activeRole: UserRole;
   activeAreaId: string;
+  activeRestaurantId?: string;
   language: Language;
+  demoStarted?: boolean;
   simClockOffsetMinutes: number; // Global simulated minutes offset from base time
   selectedTwinBatchId: string | null;
   restaurants: Restaurant[];
@@ -310,5 +323,6 @@ export interface AnnaSevaState {
   alarms: AlarmEvent[];
   logs: ActivityLogEntry[];
   eveningSim: EveningSimState;
+  hubPoolSim?: HubPoolSimState;
   lastSavedAt: string;
 }

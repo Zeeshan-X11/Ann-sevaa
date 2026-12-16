@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { SpoilageMetrics } from '../lib/spoilageEngine';
+import { useAnnaSeva } from '../store/useAnnaSevaStore';
+import { TRANSLATIONS } from '../i18n/translations';
 
 interface FoodTwin3DProps {
   metrics: SpoilageMetrics;
@@ -229,6 +231,8 @@ export const FoodTwin3D: React.FC<FoodTwin3DProps> = ({
   deviceId,
   elapsedMinutes,
 }) => {
+  const { state } = useAnnaSeva();
+  const t = TRANSLATIONS[state.language];
   const containerRef = useRef<HTMLDivElement | null>(null);
   const propsRef = useRef({ metrics, covered, batchId, deviceId, elapsedMinutes });
   propsRef.current = { metrics, covered, batchId, deviceId, elapsedMinutes };
@@ -932,10 +936,10 @@ export const FoodTwin3D: React.FC<FoodTwin3DProps> = ({
     return (
       <div className="w-full h-full min-h-[340px] bg-[#EFECE3] rounded-xl border border-[#E5DFD2] flex flex-col items-center justify-center p-6 text-center">
         <p className="font-display text-lg font-semibold text-[#154334]">
-          3D Viewport Paused (WebGL Unavailable)
+          {t.foodTwin.webglPaused}
         </p>
         <p className="text-sm text-[#4C5D54] mt-1 max-w-md">
-          Live cooling and spoilage telemetry remains active below.
+          {t.foodTwin.telemetryActiveBelow}
         </p>
       </div>
     );
@@ -945,12 +949,12 @@ export const FoodTwin3D: React.FC<FoodTwin3DProps> = ({
     <div className="relative w-full h-[360px] sm:h-[420px] lg:h-[460px] rounded-xl overflow-hidden border border-[#E5DFD2] bg-[#EFECE3]">
       <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
       <div className="pointer-events-none absolute top-3 left-3 bg-[#154334]/90 text-[#FAF8F3] px-3 py-1.5 rounded-lg text-xs font-medium">
-        Drag to orbit · Scroll or pinch to zoom
+        {t.foodTwin.orbitHint}
       </div>
       <div className="pointer-events-none absolute bottom-3 left-3 bg-white/92 border border-[#E5DFD2] text-[#17231D] px-3 py-1.5 rounded-lg text-xs flex items-center gap-3 tabular-nums">
-        <span>Rice · Dal · Sabzi · Roti</span>
+        <span>{t.foodTwin.thaliPlateSummary}</span>
         <span aria-hidden="true">·</span>
-        <span>{covered ? 'Covered (k=0.012)' : 'Uncovered (k=0.020)'}</span>
+        <span>{covered ? t.foodTwin.coveredK : t.foodTwin.uncoveredK}</span>
       </div>
     </div>
   );

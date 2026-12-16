@@ -3,13 +3,12 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Box,
   GitBranch,
-  Globe,
-  HeartHandshake,
   Home,
   LayoutDashboard,
   Map as MapIcon,
+  Play,
   RotateCcw,
-  ShieldAlert,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import type { Language, UserRole } from './types';
@@ -39,6 +38,14 @@ const LANGUAGES: { code: Language; label: string }[] = [
   { code: 'kn', label: 'ಕನ್ನಡ' },
 ];
 
+const ROLE_ALLOWED_TABS: Record<UserRole, PrimaryTab[]> = {
+  restaurant: ['overview', 'workspace', 'foodTwin'],
+  centre: ['overview', 'workspace', 'bengaluruMap'],
+  driver: ['overview', 'workspace', 'bengaluruMap'],
+  hub: ['overview', 'workspace', 'areaPool', 'bengaluruMap', 'foodTwin'],
+  admin: ['overview', 'workspace', 'foodTwin', 'areaPool', 'bengaluruMap'],
+};
+
 const AnnaSevaShell: React.FC = () => {
   const {
     state,
@@ -67,7 +74,12 @@ const AnnaSevaShell: React.FC = () => {
 
   const handleSelectRole = (role: UserRole) => {
     setActiveRole(role);
-    setActiveTab('workspace');
+    const allowed = ROLE_ALLOWED_TABS[role];
+    if (!allowed.includes(activeTab)) {
+      setActiveTab('workspace');
+    } else if (activeTab !== 'overview') {
+      setActiveTab('workspace');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -77,13 +89,71 @@ const AnnaSevaShell: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const deskLabel = t.tabs.deskByRole[state.activeRole];
+  const allowedTabs = ROLE_ALLOWED_TABS[state.activeRole];
+
+  const visibleTabEntries = useMemo(() => {
+    const twinLabel =
+      state.activeRole === 'restaurant' ? t.tabs.myFoodTwin : t.tabs.foodTwin;
+
+    const mapLabel =
+      state.activeRole === 'driver'
+        ? t.tabs.routeMap
+        : state.activeRole === 'centre'
+          ? t.tabs.deliveryMap
+          : state.activeRole === 'hub'
+            ? t.tabs.hubMap
+            : t.tabs.bengaluruMap;
+
+    const catalog: Array<{
+      key: PrimaryTab;
+      label: string;
+      mobileLabel: string;
+      Icon: typeof Home;
+    }> = [
+      { key: 'overview', label: t.tabs.home, mobileLabel: t.tabs.home, Icon: Home },
+      {
+        key: 'workspace',
+        label: deskLabel,
+        mobileLabel: t.tabs.mobileDesk,
+        Icon: LayoutDashboard,
+      },
+      {
+        key: 'foodTwin',
+        label: twinLabel,
+        mobileLabel: t.tabs.mobileTwin,
+        Icon: Box,
+      },
+      {
+        key: 'areaPool',
+        label: t.tabs.areaPool,
+        mobileLabel: t.tabs.mobilePool,
+        Icon: GitBranch,
+      },
+      {
+        key: 'bengaluruMap',
+        label: mapLabel,
+        mobileLabel: t.tabs.mobileMap,
+        Icon: MapIcon,
+      },
+    ];
+
+    return catalog.filter((item) => allowedTabs.includes(item.key));
+  }, [allowedTabs, deskLabel, state.activeRole, t]);
+
+  const showSystemControls =
+    state.activeRole === 'admin' || state.activeRole === 'hub';
+
   const confirmedPoolServings = useMemo(
     () =>
       state.batches
         .filter(
           (b) =>
             b.areaId === state.activeAreaId &&
-            (b.stage === 'Confirmed' || b.stage === 'Matched'),
+            (b.stage === 'Confirmed' ||
+              b.stage === 'Matched' ||
+              b.stage === 'Picked up' ||
+              b.stage === 'At hub'),
         )
         .reduce((s, b) => s + b.confirmedServings, 0),
     [state.batches, state.activeAreaId],
@@ -95,33 +165,32 @@ const AnnaSevaShell: React.FC = () => {
     activeTab === 'workspace' ? `workspace-${state.activeRole}` : activeTab;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F3] text-[#16241E] pb-18 md:pb-0">
-      {/* Single Clean Sticky Header (Compact on mobile, spacious on desktop) */}
-      <header className="sticky top-0 z-30 bg-[#0F2D23] text-[#FAF8F3] border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-13 md:h-16 flex items-center justify-between gap-3 md:gap-6">
-          {/* Brand */}
+    <div className="min-h-screen flex flex-col bg-[#FBF9F5] text-[#2A2F38] pb-20 md:pb-0">
+      {/* Crisp Light Minimalist 3-Zone Header */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-[#EAE6DD]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
+          {/* Zone 1: Clean Brand Wordmark */}
           <button
             type="button"
             onClick={() => {
               setActiveTab('overview');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className="font-display text-base sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer"
+            className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#2A2F38] whitespace-nowrap shrink-0 flex items-center gap-1.5 sm:gap-2 cursor-pointer"
           >
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#E68A12] text-white flex items-center justify-center">
-              <HeartHandshake className="w-4 h-4" />
+            <span className="w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-lg bg-[#E6F8F3] border border-[#1BBF96]/40 text-[#139A78] flex items-center justify-center shrink-0">
+              <UtensilsCrossed className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </span>
             <span>{t.appName}</span>
           </button>
 
-          {/* Header Role Switcher (Clean single-line text links) */}
+          {/* Zone 2: Clean Single-Line Role Links */}
           <nav
-            aria-label="Role switcher"
+            aria-label={t.nav.rolesTitle}
             className="hidden lg:flex items-center gap-7"
           >
             {ROLES.map((role) => {
-              const isRoleActive =
-                state.activeRole === role && activeTab === 'workspace';
+              const isRoleActive = state.activeRole === role;
               return (
                 <button
                   key={role}
@@ -129,15 +198,15 @@ const AnnaSevaShell: React.FC = () => {
                   onClick={() => handleSelectRole(role)}
                   className={`relative py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     isRoleActive
-                      ? 'text-[#F5A623] font-semibold'
-                      : 'text-[#DCE8E2] hover:text-white'
+                      ? 'text-[#EA6C53] font-semibold'
+                      : 'text-[#6B7280] hover:text-[#2A2F38]'
                   }`}
                 >
                   {t.roles[role]}
                   {isRoleActive && (
                     <motion.span
                       layoutId="activeRoleUnderline"
-                      className="absolute left-0 right-0 -bottom-[1px] h-0.5 rounded-full bg-[#F5A623]"
+                      className="absolute left-0 right-0 -bottom-[1px] h-0.5 rounded-full bg-[#EA6C53]"
                     />
                   )}
                 </button>
@@ -145,91 +214,99 @@ const AnnaSevaShell: React.FC = () => {
             })}
           </nav>
 
-          {/* Right Controls: Mobile Role Select + Compact Language Switcher */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Zone 3: Language / Role Mobile + Primary CTA */}
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
             <select
               value={state.activeRole}
               onChange={(e) => handleSelectRole(e.target.value as UserRole)}
-              aria-label="Switch Role"
-              className="lg:hidden min-h-[34px] px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-semibold text-white max-w-[110px]"
+              aria-label={t.nav.rolesTitle}
+              className="lg:hidden min-h-[32px] px-2 py-1 rounded-md border border-[#EAE6DD] bg-[#FBF9F5] text-[11px] font-semibold text-[#2A2F38] max-w-[104px] truncate"
             >
               {ROLES.map((r) => (
-                <option key={r} value={r} className="text-[#16241E]">
+                <option key={r} value={r}>
                   {t.roles[r]}
                 </option>
               ))}
             </select>
 
-            <div className="flex items-center bg-white/8 rounded-full p-0.5 border border-white/10">
-              <Globe className="w-3.5 h-3.5 text-[#F5A623] ml-2 mr-1 hidden sm:block" />
+            <div className="flex items-center rounded-md border border-[#EAE6DD] bg-[#FBF9F5] p-0.5 shrink-0">
               {LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
                   type="button"
                   onClick={() => setLanguage(lang.code)}
-                  className={`min-h-[26px] sm:min-h-[30px] px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[26px] sm:min-h-[28px] px-1.5 sm:px-2 rounded text-[10px] sm:text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     state.language === lang.code
-                      ? 'bg-[#E68A12] text-white'
-                      : 'text-[#D0E2DA] hover:text-white'
+                      ? 'bg-white text-[#2A2F38] shadow-xs'
+                      : 'text-[#6B7280] hover:text-[#2A2F38]'
                   }`}
                 >
                   {lang.label}
                 </button>
               ))}
             </div>
+
+            {(showSystemControls || !state.demoStarted) && (
+              <button
+                type="button"
+                onClick={handleRunEveningSim}
+                className="inline-flex min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-md bg-[#EA6C53] hover:bg-[#D85840] text-white text-[11px] sm:text-xs font-bold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Play className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-current" />
+                <span>{t.common.startDemo}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {/* Main Canvas (Compact mobile spacing, spacious desktop) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 md:pt-5 pb-6 md:pb-10 space-y-3.5 md:space-y-6">
-        {/* Airy Inline View Switcher */}
+      {/* Main Content */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 md:pt-5 pb-6 md:pb-12 space-y-4 md:space-y-6">
+        {/* Clean Inline Role-Scoped View Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-2 md:gap-4">
-          <div className="hidden md:flex items-center gap-1 p-1 bg-[#EFEAE0] rounded-full">
-            {(
-              [
-                ['overview', 'Home', Home],
-                ['workspace', `${t.roles[state.activeRole]} Desk`, LayoutDashboard],
-                ['foodTwin', t.tabs.foodTwin, Box],
-                ['areaPool', t.tabs.areaPool, GitBranch],
-                ['bengaluruMap', t.tabs.bengaluruMap, MapIcon],
-              ] as const
-            ).map(([tabKey, label, Icon]) => {
-              const isActive = activeTab === tabKey;
+          <div className="hidden md:flex items-center gap-1 p-1 bg-[#F3EFE7] rounded-lg border border-[#EAE6DD]">
+            {visibleTabEntries.map(({ key, label, Icon }) => {
+              const isActive = activeTab === key;
               return (
                 <button
-                  key={tabKey}
+                  key={key}
                   type="button"
-                  onClick={() => setActiveTab(tabKey)}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                  onClick={() => setActiveTab(key)}
+                  className={`min-h-[34px] px-3.5 py-1 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                     isActive
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4B5D54] hover:text-[#16241E]'
+                      ? 'bg-white text-[#2A2F38] shadow-xs'
+                      : 'text-[#6B7280] hover:text-[#2A2F38]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 text-[#139A78]" />
                   <span>{label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-2 text-[11px] sm:text-xs text-[#4B5D54] w-full md:w-auto justify-between md:justify-end">
-            <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-[#C86D0B]">{t.demoDataLabel}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">
-                Pool <strong className="text-[#154334]">{confirmedPoolServings}</strong>
-              </span>
-              {unackAlarms > 0 && (
+          <div className="flex items-center gap-2.5 text-[11px] sm:text-xs text-[#6B7280] w-full md:w-auto justify-between md:justify-end">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[#EA6C53]">{t.demoDataLabel}</span>
+              {showSystemControls && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums">
+                    {t.nav.pool}{' '}
+                    <strong className="text-[#2A2F38]">{confirmedPoolServings}</strong>
+                  </span>
+                </>
+              )}
+              {showSystemControls && unackAlarms > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
                   <button
                     type="button"
                     onClick={() => handleSelectRole('admin')}
-                    className="font-semibold text-[#B91C1C] underline cursor-pointer"
+                    className="font-semibold text-[#DC2626] underline cursor-pointer"
                   >
-                    {unackAlarms} alarm{unackAlarms > 1 ? 's' : ''}
+                    {unackAlarms}{' '}
+                    {unackAlarms > 1 ? t.nav.alarms : t.nav.alarm}
                   </button>
                 </>
               )}
@@ -238,9 +315,9 @@ const AnnaSevaShell: React.FC = () => {
             <button
               type="button"
               onClick={resetDemo}
-              className="min-h-[30px] sm:min-h-[34px] px-2.5 py-1 rounded-full hover:bg-[#EFEAE0] text-[11px] sm:text-xs font-medium text-[#4B5D54] inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="min-h-[30px] px-2.5 py-1 rounded-md border border-[#EAE6DD] bg-white hover:bg-[#F5F2EC] text-[11px] sm:text-xs font-medium text-[#4A5260] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <RotateCcw className="w-3 h-3" />
               <span>{t.common.resetDemo}</span>
             </button>
           </div>
@@ -250,25 +327,38 @@ const AnnaSevaShell: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={viewKey}
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           >
             {activeTab === 'overview' && (
               <OverviewLanding
                 onSelectRole={handleSelectRole}
                 onOpenTab={(tab) => {
-                  setActiveTab(tab);
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                  if (allowedTabs.includes(tab)) {
+                    setActiveTab(tab);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
                 }}
                 onOpenBatchTwin={handleOpenTwin}
                 onRunEveningSim={handleRunEveningSim}
               />
             )}
-            {activeTab === 'foodTwin' && <FoodTwinModule />}
+            {activeTab === 'foodTwin' && (
+              <FoodTwinModule
+                deskLabel={deskLabel}
+                onBackToDesk={() => {
+                  setActiveTab('workspace');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+              />
+            )}
             {activeTab === 'areaPool' && (
-              <AreaPoolModule onOpenTwin={handleOpenTwin} />
+              <AreaPoolModule
+                onOpenTwin={handleOpenTwin}
+                onOpenMap={handleJumpToMap}
+              />
             )}
             {activeTab === 'bengaluruMap' && (
               <BengaluruMapModule onOpenTwin={handleOpenTwin} />
@@ -299,34 +389,32 @@ const AnnaSevaShell: React.FC = () => {
         </AnimatePresence>
       </main>
 
-      {/* Quiet Dark Forest Editorial Footer */}
-      <footer className="hidden md:block bg-[#0F2D23] text-[#DCE8E2] mt-10">
-        <div className="max-w-7xl mx-auto px-6 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
-          <div className="md:col-span-6 space-y-3">
-            <div className="font-display text-lg font-bold text-white flex items-center gap-2.5">
-              <span className="w-7 h-7 rounded-full bg-[#E68A12] text-white flex items-center justify-center">
-                <HeartHandshake className="w-4 h-4" />
+      {/* Quiet Light Editorial Footer (Role-Scoped Modules) */}
+      <footer className="hidden md:block bg-white border-t border-[#EAE6DD] text-[#4A5260] mt-8">
+        <div className="max-w-7xl mx-auto px-6 py-9 grid grid-cols-12 gap-8">
+          <div className="col-span-6 space-y-2.5">
+            <div className="font-display text-base font-bold text-[#2A2F38] flex items-center gap-2">
+              <span className="w-6 h-6 rounded-md bg-[#E6F8F3] text-[#139A78] flex items-center justify-center">
+                <UtensilsCrossed className="w-3.5 h-3.5" />
               </span>
               <span>{t.appName}</span>
             </div>
-            <p className="text-sm text-[#C7DDD4] max-w-md leading-relaxed">
+            <p className="text-xs text-[#6B7280] max-w-md leading-relaxed">
               {t.tagline}
-            </p>
-            <p className="text-xs text-[#F5A623] inline-flex items-start gap-2 pt-1 max-w-lg">
-              <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{t.safetyNote}</span>
             </p>
           </div>
 
-          <div className="md:col-span-3 space-y-2">
-            <div className="text-xs font-bold text-white">Roles</div>
+          <div className="col-span-3 space-y-2">
+            <div className="text-xs font-bold text-[#2A2F38]">
+              {t.nav.rolesTitle}
+            </div>
             <div className="flex flex-col items-start gap-1.5 text-xs">
               {ROLES.map((r) => (
                 <button
                   key={r}
                   type="button"
                   onClick={() => handleSelectRole(r)}
-                  className="hover:text-[#F5A623] transition-colors cursor-pointer"
+                  className="hover:text-[#EA6C53] transition-colors cursor-pointer"
                 >
                   {t.roles[r]}
                 </button>
@@ -334,36 +422,26 @@ const AnnaSevaShell: React.FC = () => {
             </div>
           </div>
 
-          <div className="md:col-span-3 space-y-2">
-            <div className="text-xs font-bold text-white">Modules</div>
+          <div className="col-span-3 space-y-2">
+            <div className="text-xs font-bold text-[#2A2F38]">
+              {t.nav.modulesTitle}
+            </div>
             <div className="flex flex-col items-start gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('foodTwin');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="hover:text-[#F5A623] transition-colors cursor-pointer"
-              >
-                3D Food Twin
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('areaPool');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="hover:text-[#F5A623] transition-colors cursor-pointer"
-              >
-                Area Pool
-              </button>
-              <button
-                type="button"
-                onClick={handleJumpToMap}
-                className="hover:text-[#F5A623] transition-colors cursor-pointer"
-              >
-                Bengaluru Map &amp; Simulation
-              </button>
+              {visibleTabEntries
+                .filter((entry) => entry.key !== 'overview')
+                .map(({ key, label }) => (
+                  <button
+                    key={`foot-${key}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(key);
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="hover:text-[#EA6C53] transition-colors cursor-pointer"
+                  >
+                    {label}
+                  </button>
+                ))}
             </div>
           </div>
         </div>
@@ -372,29 +450,27 @@ const AnnaSevaShell: React.FC = () => {
       {/* Mobile Bottom Thumb-Zone Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E7E1D5] grid grid-cols-5 h-16"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-sm border-t border-[#EAE6DD] flex items-stretch justify-around h-15 shadow-[0_-6px_20px_-10px_rgba(0,0,0,0.08)]"
       >
-        {(
-          [
-            ['overview', 'Home', Home],
-            ['workspace', 'Desk', LayoutDashboard],
-            ['foodTwin', '3D Twin', Box],
-            ['areaPool', 'Pool', GitBranch],
-            ['bengaluruMap', 'Map', MapIcon],
-          ] as const
-        ).map(([tabKey, label, Icon]) => {
-          const isActive = activeTab === tabKey;
+        {visibleTabEntries.map(({ key, mobileLabel, Icon }) => {
+          const isActive = activeTab === key;
           return (
             <button
-              key={tabKey}
+              key={key}
               type="button"
-              onClick={() => setActiveTab(tabKey)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
-                isActive ? 'text-[#C86D0B]' : 'text-[#66756D]'
+              onClick={() => {
+                setActiveTab(key);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className={`relative flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+                isActive ? 'text-[#EA6C53]' : 'text-[#6B7280]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="truncate max-w-[68px]">{label}</span>
+              {isActive && (
+                <span className="absolute top-0 w-8 h-0.5 rounded-full bg-[#EA6C53]" />
+              )}
+              <Icon className="w-4.5 h-4.5" />
+              <span className="truncate max-w-[74px] px-0.5">{mobileLabel}</span>
             </button>
           );
         })}
@@ -405,7 +481,7 @@ const AnnaSevaShell: React.FC = () => {
         {toasts.length > 0 && (
           <div
             aria-live="polite"
-            className="fixed bottom-20 md:bottom-5 right-4 z-50 flex flex-col gap-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"
+            className="fixed bottom-16 md:bottom-5 right-4 z-50 flex flex-col gap-2 w-[calc(100vw-2rem)] max-w-sm pointer-events-none"
           >
             {toasts.map((toast) => (
               <motion.div
@@ -414,14 +490,14 @@ const AnnaSevaShell: React.FC = () => {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.97 }}
                 transition={{ duration: 0.18 }}
-                className={`pointer-events-auto rounded-2xl p-3.5 shadow-lg border flex items-start justify-between gap-3 ${
+                className={`pointer-events-auto rounded-xl p-3 shadow-lg border flex items-start justify-between gap-3 ${
                   toast.tone === 'danger'
-                    ? 'bg-[#B91C1C] text-white border-[#991B1B]'
+                    ? 'bg-[#DC2626] text-white border-[#B91C1C]'
                     : toast.tone === 'warning'
-                      ? 'bg-[#FFF9EF] text-[#78350F] border-[#F5A623]/50'
+                      ? 'bg-[#FFF9EF] text-[#92400E] border-[#F59E0B]/40'
                       : toast.tone === 'success'
-                        ? 'bg-[#0F2D23] text-white border-[#154334]'
-                        : 'bg-white text-[#16241E] border-[#E7E1D5]'
+                        ? 'bg-[#139A78] text-white border-[#0F7D61]'
+                        : 'bg-white text-[#2A2F38] border-[#EAE6DD]'
                 }`}
               >
                 <div className="text-xs space-y-0.5">

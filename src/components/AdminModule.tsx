@@ -9,7 +9,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  localizeDiet,
+  localizeDietNeed,
+  localizeStage,
+} from '../i18n/translations';
 import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import { StatusIndicator } from './StatusIndicator';
 
@@ -123,11 +128,11 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
       {/* Header & Quick Actions */}
       <div className="editorial-card p-3.5 md:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
-          <h2 className="font-display text-base md:text-xl font-bold text-[#154334]">
+          <h2 className="font-display text-base md:text-xl font-bold text-[#2A2F38]">
             {t.admin.heading}
           </h2>
-          <p className="text-[11px] md:text-xs text-[#4C5D54] mt-0.5">
-            Real-time overview across kitchens, hubs, centres, volunteers, and safety alarms.
+          <p className="text-[11px] md:text-xs text-[#6B7280] mt-0.5">
+            {t.admin.subtitle}
           </p>
         </div>
 
@@ -135,9 +140,9 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <button
             type="button"
             onClick={runAutoMatching}
-            className="min-h-[38px] md:min-h-[42px] px-3 md:px-4 py-1.5 rounded-lg bg-[#154334] hover:bg-[#0E3125] text-white text-xs md:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[38px] md:min-h-[42px] px-3 md:px-4 py-1.5 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#EFF7F4] text-[#2A2F38] text-xs md:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#F5C443]" />
+            <Sparkles className="w-3.5 h-3.5 text-[#139A78]" />
             <span>{t.admin.runAutoMatch}</span>
           </button>
 
@@ -147,30 +152,30 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
               startEveningSimulation();
               onJumpToMap();
             }}
-            className="min-h-[38px] md:min-h-[42px] px-3 md:px-4 py-1.5 rounded-lg bg-[#E5A724] hover:bg-[#D49717] text-[#17231D] text-xs md:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+            className="min-h-[38px] md:min-h-[42px] px-3 md:px-4 py-1.5 rounded-lg bg-[#EA6C53] hover:bg-[#D85840] text-white text-xs md:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Evening Sim</span>
+            <span>{t.nav.eveningSim}</span>
           </button>
         </div>
       </div>
 
       {/* 6 Live KPI Strip (Compact 3x2 grid on mobile, 6-col on desktop) */}
       <div className="grid grid-cols-3 lg:grid-cols-6 gap-2 md:gap-3">
-        <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
-          <div className="text-[10px] md:text-xs text-[#66756D] truncate">{t.admin.servingsRescued}</div>
-          <div className="font-mono text-lg md:text-2xl font-bold text-[#154334] mt-0.5 tabular-nums">
+        <div className="bg-white border border-[#EAE6DD] rounded-xl p-2.5 md:p-3.5">
+          <div className="text-[10px] md:text-xs text-[#6B7280] truncate">{t.admin.servingsRescued}</div>
+          <div className="font-mono text-lg md:text-2xl font-bold text-[#2A2F38] mt-0.5 tabular-nums">
             {metrics.servingsRescued}
           </div>
-          <div className="text-[10px] text-[#66756D] hidden sm:block">Confirmed active</div>
+          <div className="text-[10px] text-[#6B7280] hidden sm:block">{t.common.confirmed}</div>
         </div>
 
-        <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
-          <div className="text-[10px] md:text-xs text-[#66756D] truncate">{t.admin.peopleServed}</div>
-          <div className="font-mono text-lg md:text-2xl font-bold text-[#146C38] mt-0.5 tabular-nums">
+        <div className="bg-white border border-[#EAE6DD] rounded-xl p-2.5 md:p-3.5">
+          <div className="text-[10px] md:text-xs text-[#6B7280] truncate">{t.admin.peopleServed}</div>
+          <div className="font-mono text-lg md:text-2xl font-bold text-[#139A78] mt-0.5 tabular-nums">
             {metrics.peopleServed}
           </div>
-          <div className="text-[10px] text-[#66756D] hidden sm:block">Delivered meals</div>
+          <div className="text-[10px] text-[#6B7280] hidden sm:block">{t.landing.served}</div>
         </div>
 
         <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
@@ -178,7 +183,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="font-mono text-lg md:text-2xl font-bold text-[#B91C1C] mt-0.5 tabular-nums">
             {metrics.foodExpiredServings}
           </div>
-          <div className="text-[10px] text-[#66756D] hidden sm:block">Blocked / discarded</div>
+          <div className="text-[10px] text-[#66756D] hidden sm:block">{t.common.expired}</div>
         </div>
 
         <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
@@ -186,7 +191,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="font-mono text-lg md:text-2xl font-bold text-[#17231D] mt-0.5 tabular-nums">
             {metrics.activeDriversCount}/{state.drivers.length}
           </div>
-          <div className="text-[10px] text-[#66756D] hidden sm:block">En route / alerted</div>
+          <div className="text-[10px] text-[#66756D] hidden sm:block">{t.common.active}</div>
         </div>
 
         <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
@@ -194,7 +199,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="font-mono text-lg md:text-2xl font-bold text-[#17231D] mt-0.5 tabular-nums">
             {metrics.avgDeliveryMin}m
           </div>
-          <div className="text-[10px] text-[#66756D] hidden sm:block">Target &lt; 35m</div>
+          <div className="text-[10px] text-[#66756D] hidden sm:block">&lt; 35m</div>
         </div>
 
         <div className="bg-white border border-[#E5DFD2] rounded-xl p-2.5 md:p-3.5">
@@ -203,7 +208,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             {metrics.unmetCount}
           </div>
           <div className="text-[10px] text-[#66756D] tabular-nums truncate">
-            {metrics.unmetServings} open
+            {metrics.unmetServings} {t.areaPool.openLabel}
           </div>
         </div>
       </div>
@@ -214,7 +219,9 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="font-display text-base font-bold text-[#B91C1C] inline-flex items-center gap-2">
               <AlertOctagon className="w-5 h-5" />
-              <span>Safety Alarms ({state.alarms.filter((a) => !a.acknowledged).length} unacknowledged)</span>
+              <span>
+                {t.admin.safetyAlarms} ({state.alarms.filter((a) => !a.acknowledged).length} {t.admin.unacknowledged})
+              </span>
             </h3>
           </div>
           <div className="divide-y divide-[#FEE2E2]">
@@ -233,10 +240,10 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                     onClick={() => acknowledgeAlarm(alm.id)}
                     className="min-h-[36px] px-3 py-1 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] text-[#B91C1C] font-semibold"
                   >
-                    Acknowledge
+                    {t.admin.acknowledge}
                   </button>
                 ) : (
-                  <span className="text-[#66756D]">Acknowledged</span>
+                  <span className="text-[#66756D]">{t.admin.acknowledged}</span>
                 )}
               </div>
             ))}
@@ -251,14 +258,14 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-display text-base font-bold text-[#154334]">
-                Matching Decisions &amp; Explanations
+                {t.admin.matchingDecisions}
               </h3>
               <p className="text-xs text-[#4C5D54]">
-                Weights: Urgency 35% · Safe time left 30% · Distance 20% · Quantity fit 15%. Supports splitting batches across centres.
+                {t.admin.matchingWeights}
               </p>
             </div>
             <span className="font-mono text-xs text-[#66756D] tabular-nums">
-              {state.matches.length} matches
+              {state.matches.length} {t.admin.matchesCount}
             </span>
           </div>
 
@@ -267,12 +274,11 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
               <div key={m.id} className="py-3 space-y-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="font-mono font-bold text-[#154334]">
-                    {m.id} · Batch {m.batchId} · {m.servings} servings ·{' '}
-                    {m.routeMode === 'direct' ? 'Direct' : 'Via Hub'}
-                    {m.isAdminOverride && ' · Admin Override'}
+                    {m.id} · {m.batchId} · {m.servings} {t.common.servings} ·{' '}
+                    {m.routeMode === 'direct' ? t.areaPool.directPriority : t.areaPool.viaHubRecheck}
                   </div>
                   <span className="font-mono font-bold text-[#17231D] tabular-nums">
-                    Score {m.score.total}/100
+                    {m.score.total}/100
                   </span>
                 </div>
                 <p className="text-xs text-[#4C5D54] leading-relaxed">{m.explanation}</p>
@@ -291,13 +297,13 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
               {t.admin.overrideTitle}
             </h3>
             <p className="text-xs text-[#4C5D54] mt-0.5">
-              Override score ranking to prioritize a centre. Diet, allergen, open-status, and 240-min arrival safety rules can <strong>never</strong> be bypassed.
+              {t.admin.overrideSub}
             </p>
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-              Select Batch
+              {t.admin.selectBatch}
             </label>
             <select
               value={overrideBatchId}
@@ -306,7 +312,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             >
               {state.batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.id} · {b.restaurantName} ({b.diet}, {Math.max(0, b.confirmedServings - b.allocatedServings)} avail, {b.stage})
+                  {b.id} · {b.restaurantName} ({localizeDiet(b.diet, state.language)}, {Math.max(0, b.confirmedServings - b.allocatedServings)} {t.common.free}, {localizeStage(b.stage, state.language)})
                 </option>
               ))}
             </select>
@@ -314,7 +320,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-              Select Centre Request
+              {t.admin.selectRequest}
             </label>
             <select
               value={overrideReqId}
@@ -323,7 +329,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             >
               {state.requests.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.id} · {r.centreName} ({r.dietNeed}, {Math.max(0, r.servingsNeeded - r.servingsAllocated)} open)
+                  {r.id} · {r.centreName} ({localizeDietNeed(r.dietNeed, state.language)}, {Math.max(0, r.servingsNeeded - r.servingsAllocated)} {t.areaPool.openLabel})
                 </option>
               ))}
             </select>
@@ -332,7 +338,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                Servings to Allocate
+                {t.admin.servingsAllocate}
               </label>
               <input
                 type="number"
@@ -345,7 +351,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             </div>
             <div>
               <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                Override Reason
+                {t.admin.overrideReason}
               </label>
               <input
                 type="text"
@@ -367,7 +373,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#154334] hover:bg-[#0E3125] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Validate Safety &amp; Apply Override</span>
+            <span>{t.admin.validateOverrideBtn}</span>
           </button>
         </form>
       </div>
@@ -379,7 +385,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="font-display text-base font-bold text-[#154334] inline-flex items-center gap-2">
               <History className="w-4.5 h-4.5" />
-              <span>Full Batch History</span>
+              <span>{t.admin.fullBatchHistory}</span>
             </h3>
             <select
               value={inspectedBatch?.id ?? ''}
@@ -388,7 +394,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
             >
               {state.batches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.id} · {b.restaurantName} ({b.stage})
+                  {b.id} · {b.restaurantName} ({localizeStage(b.stage, state.language)})
                 </option>
               ))}
             </select>
@@ -399,7 +405,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[#FAF8F3] border border-[#E5DFD2] rounded-lg p-3">
                 <div>
                   <span className="font-mono font-bold text-[#154334]">{inspectedBatch.id}</span> ·{' '}
-                  <strong>{inspectedBatch.stage}</strong> · {inspectedBatch.dishSummary}
+                  <strong>{localizeStage(inspectedBatch.stage, state.language)}</strong> · {inspectedBatch.dishSummary}
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusIndicator
@@ -415,7 +421,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                     className="font-semibold text-[#154334] hover:underline inline-flex items-center gap-1"
                   >
                     <Box className="w-3.5 h-3.5" />
-                    <span>3D Twin</span>
+                    <span>{t.common.inspect3d}</span>
                   </button>
                 </div>
               </div>
@@ -426,7 +432,7 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
                     <CheckCircle2 className="w-4 h-4 text-[#154334] shrink-0 mt-0.5" />
                     <div>
                       <div className="font-semibold text-[#17231D]">
-                        {h.stage} · <span className="font-normal text-[#4C5D54]">{h.actor}</span>
+                        {localizeStage(h.stage, state.language)} · <span className="font-normal text-[#4C5D54]">{h.actor}</span>
                       </div>
                       <div className="text-[#4C5D54]">{h.note}</div>
                       <div className="font-mono text-[10px] text-[#66756D]">
@@ -444,10 +450,10 @@ export const AdminModule: React.FC<AdminModuleProps> = ({
         <div className="lg:col-span-6 bg-white border border-[#E5DFD2] rounded-xl p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-base font-bold text-[#154334]">
-              Activity Log
+              {t.admin.activityLog}
             </h3>
             <span className="font-mono text-xs text-[#66756D] tabular-nums">
-              {state.logs.length} events
+              {state.logs.length} {t.admin.eventsCount}
             </span>
           </div>
 

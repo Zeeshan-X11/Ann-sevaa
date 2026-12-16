@@ -1,11 +1,7 @@
-import React, { useMemo } from 'react';
-import { motion } from 'motion/react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Box,
-  CheckCircle2,
-  ChevronRight,
-  GitBranch,
   HeartHandshake,
   Map as MapIcon,
   Play,
@@ -16,10 +12,23 @@ import {
   Warehouse,
 } from 'lucide-react';
 import type { UserRole } from '../types';
+import { BENGALURU_AREAS } from '../store/dataAccess';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  localizeAreaName,
+  localizeJobStatus,
+  localizeStage,
+} from '../i18n/translations';
 import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
+import { estimateRoadTravel } from '../lib/matchingEngine';
 import { StatusIndicator } from './StatusIndicator';
+import {
+  AreaPoolVignette,
+  BengaluruSkylineIllustration,
+  MapScooterVignette,
+  ThaliTwinVignette,
+} from './Illustrations';
 
 interface OverviewLandingProps {
   onSelectRole: (role: UserRole) => void;
@@ -28,36 +37,136 @@ interface OverviewLandingProps {
   onRunEveningSim: () => void;
 }
 
-const PHOTO_COMMUNITY_FEAST =
-  '/src/assets/images/bengaluru_community_feast_1797334427404.jpg';
-const PHOTO_VOLUNTEER_SCOOTER =
-  '/src/assets/images/bengaluru_volunteer_delivery_1797334427381.jpg';
-const PHOTO_HUB_CHECK =
-  '/src/assets/images/bengaluru_hub_inspection_1797334427897.jpg';
-const PHOTO_TEMPLE_ANNADANA =
-  '/src/assets/images/bengaluru_temple_annadana_1797334430372.jpg';
-const PHOTO_KITCHEN_TRAYS =
-  '/src/assets/images/surplus_meal_sample_1797331991059.jpg';
-
 export const OverviewLanding: React.FC<OverviewLandingProps> = ({
   onSelectRole,
   onOpenTab,
   onOpenBatchTwin,
   onRunEveningSim,
 }) => {
-  const { state, referenceTimeMs, runAutoMatching } = useAnnaSeva();
+  const {
+    state,
+    referenceTimeMs,
+    setActiveAreaId,
+    setActiveRestaurantId,
+    runAutoMatching,
+  } = useAnnaSeva();
   const t = TRANSLATIONS[state.language];
+  const lang = state.language;
+  const role = state.activeRole;
+
+  const [barTab, setBarTab] = useState<'rescue' | 'twin'>('rescue');
+  const [dietQuery, setDietQuery] = useState<'all' | 'veg' | 'non-veg'>('all');
+
+  const isCoordinator = role === 'admin' || role === 'hub';
+
+  const areaRestaurants = useMemo(
+    () => state.restaurants.filter((r) => r.areaId === state.activeAreaId),
+    [state.restaurants, state.activeAreaId],
+  );
+  const activeRest = useMemo(
+    () =>
+      areaRestaurants.find((r) => r.id === state.activeRestaurantId) ??
+      areaRestaurants[0],
+    [areaRestaurants, state.activeRestaurantId],
+  );
+
+  const areaCentres = useMemo(
+    () => state.centres.filter((c) => c.areaId === state.activeAreaId),
+    [state.centres, state.activeAreaId],
+  );
+  const activeCentre = areaCentres[0];
+
+  const areaDrivers = useMemo(
+    () => state.drivers.filter((d) => d.areaId === state.activeAreaId),
+    [state.drivers, state.activeAreaId],
+  );
+  const activeDriver = areaDrivers[0] ?? state.drivers[0];
 
   const liveData = useMemo(() => {
     const areaBatches = state.batches.filter(
       (b) => b.areaId === state.activeAreaId,
     );
-    const activeBatches = areaBatches
+
+    const restBatches = activeRest
+      ? state.batches.filter(
+          (b) =>
+            b.restaurantId === activeRest.id &&
+            b.stage !== 'Expired' &&
+            b.stage !== 'Cancelled',
+        )
+      : [];
+
+    const restEnriched = restBatches
+      .filter((b) =>
+        dietQuery === 'all'
+          ? true
+          : dietQuery === 'veg'
+            ? b.diet === 'veg'
+            : b.diet !== 'veg',
+      )
+      .map((batch) => ({
+        batch,
+        spoilage: evaluateBatchSpoilage(batch, referenceTimeMs),
+      }));
+
+    const restConfirmed = restBatches
+      .filter((b) => b.stage === 'Confirmed' || b.stage === 'Matched')
+      .reduce((s, b) => s + b.confirmedServings, 0);
+    const restExpected = restBatches
+      .filter((b) => b.stage === 'Expected')
+      .reduce((s, b) => s + b.expectedServings, 0);
+
+    const nearbyCentreBatches = activeCentre
+      ? areaBatches
+          .filter(
+            (b) =>
+              (b.stage === 'Confirmed' || b.stage === 'Matched' || b.stage === 'At hub') &&
+              b.confirmedServings - b.allocatedServings > 0,
+          )
+          .filter((b) =>
+            dietQuery === 'all'
+              ? true
+              : dietQuery === 'veg'
+                ? b.diet === 'veg'
+                : b.diet !== 'veg',
+          )
+          .map((batch) => {
+            const rest = state.restaurants.find((r) => r.id === batch.restaurantId);
+            const spoilage = evaluateBatchSpoilage(batch, referenceTimeMs);
+            const travel = rest
+              ? estimateRoadTravel(rest.location, activeCentre.location)
+              : { distanceKm: 1.5, minutes: 7 };
+            return { batch, spoilage, travel };
+          })
+          .filter(({ spoilage }) => spoilage.status !== 'DO_NOT_SERVE')
+          .sort((a, b) => a.travel.distanceKm - b.travel.distanceKm)
+      : [];
+
+    const centreDeliveries = activeCentre
+      ? state.deliveries.filter(
+          (j) => j.centreId === activeCentre.id && j.status !== 'Cancelled',
+        )
+      : [];
+
+    const driverJobs = activeDriver
+      ? state.deliveries.filter(
+          (j) => j.driverId === activeDriver.id && j.status !== 'Cancelled',
+        )
+      : [];
+
+    const zoneActiveBatches = areaBatches
       .filter(
         (b) =>
           b.stage !== 'Expired' &&
           b.stage !== 'Cancelled' &&
           b.stage !== 'Delivered',
+      )
+      .filter((b) =>
+        dietQuery === 'all'
+          ? true
+          : dietQuery === 'veg'
+            ? b.diet === 'veg'
+            : b.diet !== 'veg',
       )
       .map((batch) => ({
         batch,
@@ -66,7 +175,13 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
       .filter(({ spoilage }) => spoilage.status !== 'DO_NOT_SERVE');
 
     const confirmedServings = areaBatches
-      .filter((b) => b.stage === 'Confirmed' || b.stage === 'Matched')
+      .filter(
+        (b) =>
+          b.stage === 'Confirmed' ||
+          b.stage === 'Matched' ||
+          b.stage === 'Picked up' ||
+          b.stage === 'At hub',
+      )
       .reduce((s, b) => s + b.confirmedServings, 0);
     const expectedServings = areaBatches
       .filter((b) => b.stage === 'Expected')
@@ -75,53 +190,185 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
       .filter((d) => d.status === 'Delivered')
       .reduce((s, d) => s + d.servings, 0);
     const openRequestsCount = state.requests.filter(
-      (r) => r.status !== 'Delivered' && r.servingsNeeded > r.servingsAllocated,
+      (r) =>
+        r.areaId === state.activeAreaId &&
+        r.status !== 'Delivered' &&
+        r.servingsNeeded > r.servingsAllocated,
     ).length;
 
+    const scopedBatches =
+      role === 'restaurant'
+        ? restEnriched
+        : role === 'centre'
+          ? nearbyCentreBatches
+          : zoneActiveBatches;
+
     return {
-      activeBatches: activeBatches.slice(0, 4),
+      scopedBatches: scopedBatches.slice(0, 4),
+      restConfirmed,
+      restExpected,
+      restTotalBatches: restBatches.length,
+      nearbyCount: nearbyCentreBatches.length,
+      centreDeliveries,
+      driverJobs: driverJobs.slice(0, 4),
+      driverActiveCount: driverJobs.filter((j) => j.status !== 'Delivered').length,
       confirmedServings,
       expectedServings,
       deliveredServings,
       openRequestsCount,
+      areaKitchenCount: areaRestaurants.length,
+      areaCentreCount: areaCentres.length,
     };
-  }, [state, referenceTimeMs]);
+  }, [
+    state,
+    referenceTimeMs,
+    dietQuery,
+    role,
+    activeRest,
+    activeCentre,
+    activeDriver,
+    areaRestaurants.length,
+    areaCentres.length,
+  ]);
 
-  const moduleCards = [
-    {
-      title: '3D Food Spoilage Twin',
-      shortTitle: '3D Food Twin',
-      desc: 'Live cooling curves, VOC gas sensor, 300x spoilage simulation, and IoT JSON.',
-      shortDesc: 'Live cooling, gas sensor & 300x simulation',
-      image: PHOTO_KITCHEN_TRAYS,
-      alt: 'Freshly prepared South Indian stainless steel trays ready for spoilage simulation',
-      cta: 'Open 3D Twin',
-      icon: Box,
-      onClick: () => onOpenTab('foodTwin'),
-    },
-    {
-      title: 'Area Pool & Temple Points',
-      shortTitle: 'Area Pool',
-      desc: 'Connected kitchens stream servings into one pool split by diet and safe window.',
-      shortDesc: `${liveData.confirmedServings} confirmed · ${liveData.expectedServings} expected`,
-      image: PHOTO_TEMPLE_ANNADANA,
-      alt: 'Volunteers serving fresh hot rice and sambar at a Bengaluru granite temple courtyard',
-      cta: 'View Area Pool',
-      icon: GitBranch,
-      onClick: () => onOpenTab('areaPool'),
-    },
-    {
-      title: 'Bengaluru Rescue Map',
-      shortTitle: 'Bengaluru Map',
-      desc: '8 kitchens, 1 hub, 9 community centres, and moving volunteer scooters.',
-      shortDesc: 'Basavanagudi–Jayanagar live routes',
-      image: PHOTO_VOLUNTEER_SCOOTER,
-      alt: 'Volunteer preparing insulated stainless steel tiffins for delivery in Basavanagudi',
-      cta: 'Open Live Map',
-      icon: MapIcon,
-      onClick: () => onOpenTab('bengaluruMap'),
-    },
-  ];
+  // Role-Scoped Featured Module Cards (Zero out-of-scope cards!)
+  const featuredCards = useMemo(() => {
+    if (role === 'restaurant') {
+      return [
+        {
+          key: 'kitchen',
+          title: t.roleHome.cardKitchenTitle,
+          desc: t.roleHome.cardKitchenDesc,
+          bgClass: 'blush-editorial-card',
+          vignette: <ThaliTwinVignette />,
+          cta: t.roleHome.cardKitchenCta,
+          onClick: () => onOpenTab('workspace'),
+        },
+        {
+          key: 'mytwin',
+          title: t.roleHome.cardMyTwinTitle,
+          desc: t.roleHome.cardMyTwinDesc,
+          bgClass: 'sage-editorial-card',
+          vignette: <AreaPoolVignette />,
+          cta: t.roleHome.cardMyTwinCta,
+          onClick: () => {
+            const firstOwnId = liveData.scopedBatches[0]?.batch.id;
+            if (firstOwnId) onOpenBatchTwin(firstOwnId);
+            else onOpenTab('foodTwin');
+          },
+        },
+      ];
+    }
+
+    if (role === 'centre') {
+      return [
+        {
+          key: 'requests',
+          title: t.roleHome.cardRequestsTitle,
+          desc: t.roleHome.cardRequestsDesc,
+          bgClass: 'sage-editorial-card',
+          vignette: <AreaPoolVignette />,
+          cta: t.roleHome.cardRequestsCta,
+          onClick: () => onOpenTab('workspace'),
+        },
+        {
+          key: 'deliveryMap',
+          title: t.roleHome.cardDeliveryMapTitle,
+          desc: t.roleHome.cardDeliveryMapDesc,
+          bgClass: 'blush-editorial-card',
+          vignette: <MapScooterVignette />,
+          cta: t.roleHome.cardDeliveryMapCta,
+          onClick: () => onOpenTab('bengaluruMap'),
+        },
+      ];
+    }
+
+    if (role === 'driver') {
+      return [
+        {
+          key: 'driverDesk',
+          title: t.roleHome.cardDriverDeskTitle,
+          desc: t.roleHome.cardDriverDeskDesc,
+          bgClass: 'blush-editorial-card',
+          vignette: <MapScooterVignette />,
+          cta: t.roleHome.cardDriverDeskCta,
+          onClick: () => onOpenTab('workspace'),
+        },
+        {
+          key: 'routeMap',
+          title: t.roleHome.cardRouteMapTitle,
+          desc: t.roleHome.cardRouteMapDesc,
+          bgClass: 'sage-editorial-card',
+          vignette: <AreaPoolVignette />,
+          cta: t.roleHome.cardRouteMapCta,
+          onClick: () => onOpenTab('bengaluruMap'),
+        },
+      ];
+    }
+
+    if (role === 'hub') {
+      return [
+        {
+          key: 'hubDesk',
+          title: t.roleHome.cardHubDeskTitle,
+          desc: t.roleHome.cardHubDeskDesc,
+          bgClass: 'blush-editorial-card',
+          vignette: <ThaliTwinVignette />,
+          cta: t.roleHome.cardHubDeskCta,
+          onClick: () => onOpenTab('workspace'),
+        },
+        {
+          key: 'pool',
+          title: t.landing.cardPoolTitle,
+          desc: t.landing.cardPoolDesc,
+          bgClass: 'sage-editorial-card',
+          vignette: <AreaPoolVignette />,
+          cta: t.landing.cardPoolCta,
+          onClick: () => onOpenTab('areaPool'),
+        },
+        {
+          key: 'hubMap',
+          title: t.roleHome.cardHubMapTitle,
+          desc: t.roleHome.cardHubMapDesc,
+          bgClass: 'blush-editorial-card',
+          vignette: <MapScooterVignette />,
+          cta: t.roleHome.cardHubMapCta,
+          onClick: () => onOpenTab('bengaluruMap'),
+        },
+      ];
+    }
+
+    // Admin sees all 3 core platform modules
+    return [
+      {
+        key: 'twin',
+        title: t.landing.cardTwinTitle,
+        desc: t.landing.cardTwinDesc,
+        bgClass: 'blush-editorial-card',
+        vignette: <ThaliTwinVignette />,
+        cta: t.landing.cardTwinCta,
+        onClick: () => onOpenTab('foodTwin'),
+      },
+      {
+        key: 'pool',
+        title: t.landing.cardPoolTitle,
+        desc: t.landing.cardPoolDesc,
+        bgClass: 'sage-editorial-card',
+        vignette: <AreaPoolVignette />,
+        cta: t.landing.cardPoolCta,
+        onClick: () => onOpenTab('areaPool'),
+      },
+      {
+        key: 'map',
+        title: t.landing.cardMapTitle,
+        desc: t.landing.cardMapDesc,
+        bgClass: 'blush-editorial-card',
+        vignette: <MapScooterVignette />,
+        cta: t.landing.cardMapCta,
+        onClick: () => onOpenTab('bengaluruMap'),
+      },
+    ];
+  }, [role, t, liveData.scopedBatches, onOpenTab, onOpenBatchTwin]);
 
   const roleShortcuts = [
     ['restaurant', t.roles.restaurant, Store],
@@ -131,469 +378,934 @@ export const OverviewLanding: React.FC<OverviewLandingProps> = ({
     ['admin', t.roles.admin, ShieldCheck],
   ] as const;
 
+  const handleHeroBarSubmit = () => {
+    if (role === 'restaurant') {
+      if (barTab === 'twin') {
+        const ownBatchId = liveData.scopedBatches[0]?.batch.id;
+        if (ownBatchId) onOpenBatchTwin(ownBatchId);
+        else onOpenTab('foodTwin');
+      } else {
+        onOpenTab('workspace');
+      }
+      return;
+    }
+
+    if (role === 'centre' || role === 'driver') {
+      onOpenTab('workspace');
+      return;
+    }
+
+    if (barTab === 'twin') {
+      const firstId = liveData.scopedBatches[0]?.batch.id ?? 'B-101';
+      onOpenBatchTwin(firstId);
+    } else {
+      runAutoMatching();
+      onOpenTab('bengaluruMap');
+    }
+  };
+
+  const heroStatsLine = useMemo(() => {
+    if (role === 'restaurant') {
+      return `${activeRest?.name ?? t.roleHome.yourKitchenLabel} · ${liveData.restConfirmed} ${t.landing.confirmedServingsLabel} · ${liveData.restExpected} ${t.landing.expectedLabel}`;
+    }
+    if (role === 'centre') {
+      return `${activeCentre?.name ?? t.roleHome.yourCentreLabel} · ${liveData.nearbyCount} ${t.centre.safeBatchesCount} · ${liveData.centreDeliveries.length} ${t.tabs.deliveryMap}`;
+    }
+    if (role === 'driver') {
+      return `${activeDriver?.name ?? t.roleHome.yourDriverLabel} · ${liveData.driverActiveCount} ${t.common.active} · ${activeDriver?.completedDeliveries ?? 0} ${t.common.completed}`;
+    }
+    return `${liveData.areaKitchenCount} ${t.landing.kitchens} · ${liveData.confirmedServings} ${t.landing.confirmedServingsLabel} · ${liveData.expectedServings} ${t.landing.expectedLabel} · ${liveData.areaCentreCount} ${t.landing.communityCentres}`;
+  }, [role, activeRest, activeCentre, activeDriver, liveData, t]);
+
+  const primaryBarCtaLabel = useMemo(() => {
+    if (role === 'restaurant') {
+      return barTab === 'twin' ? t.landing.inspect3dBtn : t.roleHome.cardKitchenCta;
+    }
+    if (role === 'centre') return t.roleHome.cardRequestsCta;
+    if (role === 'driver') return t.roleHome.cardDriverDeskCta;
+    return barTab === 'twin' ? t.landing.inspect3dBtn : t.landing.matchFoodBtn;
+  }, [role, barTab, t]);
+
   return (
     <>
       {/* ===================================================================== */}
-      {/* DEDICATED COMPACT MOBILE VIEW (< md) — Standard Small App Cards       */}
+      {/* MOBILE ARCHITECTURAL LANDING EDITION (< md)                           */}
       {/* ===================================================================== */}
-      <div className="md:hidden space-y-4 pb-4">
-        {/* Compact Mobile Hero Card */}
-        <section className="relative rounded-2xl overflow-hidden min-h-[176px] flex flex-col justify-end shadow-sm">
-          <img
-            src={PHOTO_COMMUNITY_FEAST}
-            alt="Bengaluru community dining hall sharing freshly cooked meals"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B221A]/95 via-[#0F2D23]/65 to-[#0B221A]/25" />
-
-          <div className="relative z-10 p-4 space-y-2.5">
-            <div className="text-[11px] font-semibold text-[#F5A623]">
-              Basavanagudi–Jayanagar · {t.demoDataLabel}
+      <div className="md:hidden space-y-4 pb-6">
+        {/* 1. Mobile Hero Sheet */}
+        <section className="rounded-2xl bg-white border border-[#EAE6DD] overflow-hidden shadow-[0_14px_34px_-20px_rgba(42,47,56,0.16)]">
+          <div className="px-4 pt-5 pb-3 text-center space-y-2">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#139A78]">
+              <span>{t.roles[role]}</span>
+              <span aria-hidden="true">·</span>
+              <span>{t.roleHome.activeDeskBadge}</span>
             </div>
-            <h1 className="font-display text-xl font-bold leading-snug text-white">
-              <span className="text-[#F5A623]">Good food,</span> to the right people, in time.
+
+            <h1 className="font-display font-bold text-[#2A2F38] tracking-tight text-[1.95rem] leading-[1.15] py-0.5">
+              {t.landing.heroTitle}
             </h1>
 
-            <div className="flex items-center gap-2 pt-0.5">
+            <p className="text-xs text-[#6B7280] leading-relaxed max-w-sm mx-auto">
+              {t.roleHome.roleHeroSubtitle[role]}
+            </p>
+          </div>
+
+          {/* Mobile Quick Selector & Primary CTA Box */}
+          <div className="px-3.5 pb-3">
+            <div className="rounded-xl border border-[#EAE6DD] bg-[#FBF9F5] p-3 space-y-2.5">
+              <div className="space-y-1">
+                <label
+                  htmlFor="mobile-hero-select"
+                  className="block text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]"
+                >
+                  {role === 'restaurant'
+                    ? t.roleHome.yourKitchenLabel
+                    : t.landing.neighbourhood}
+                </label>
+                {role === 'restaurant' ? (
+                  <select
+                    id="mobile-hero-select"
+                    value={activeRest?.id ?? ''}
+                    onChange={(e) => setActiveRestaurantId(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-[#EAE6DD] bg-white text-xs font-semibold text-[#2A2F38] focus:outline-none focus:border-[#139A78]"
+                  >
+                    {areaRestaurants.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    id="mobile-hero-select"
+                    value={state.activeAreaId}
+                    onChange={(e) => setActiveAreaId(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-[#EAE6DD] bg-white text-xs font-semibold text-[#2A2F38] focus:outline-none focus:border-[#139A78]"
+                  >
+                    {BENGALURU_AREAS.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {localizeAreaName(a.id, a.name, lang)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleHeroBarSubmit}
+                  className="flex-1 min-h-[44px] px-3.5 py-2 rounded-lg bg-[#EA6C53] active:bg-[#D85840] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <span>{primaryBarCtaLabel}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+
+                {(role === 'restaurant' || role === 'hub') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = liveData.scopedBatches[0]?.batch.id;
+                      if (id) onOpenBatchTwin(id);
+                      else onOpenTab('foodTwin');
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg border border-[#EAE6DD] bg-white text-[#2A2F38] text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <Box className="w-3.5 h-3.5 text-[#139A78]" />
+                    <span>3D</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-gradient-to-b from-white to-[#FBF9F5] pt-1">
+            <BengaluruSkylineIllustration className="w-full -mb-1" />
+          </div>
+        </section>
+
+        {/* 2. Clean Unified 3-Metric Strip */}
+        <section className="rounded-2xl bg-white border border-[#EAE6DD] grid grid-cols-3 divide-x divide-[#EAE6DD] overflow-hidden">
+          {role === 'restaurant' ? (
+            <>
               <button
                 type="button"
-                onClick={onRunEveningSim}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#E68A12] active:bg-[#CF7809] text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap"
+                onClick={() => onOpenTab('workspace')}
+                className="p-3 text-center active:bg-[#EFF7F4] transition-colors"
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                <span>Evening Sim</span>
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.landing.mobileConfirmed}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#139A78] mt-0.5 tabular-nums">
+                  {liveData.restConfirmed}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.common.servings}
+                </div>
               </button>
-
+              <button
+                type="button"
+                onClick={() => onOpenTab('workspace')}
+                className="p-3 text-center active:bg-[#FCF2EC] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.landing.mobileExpected}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#EA6C53] mt-0.5 tabular-nums">
+                  {liveData.restExpected}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.landing.mobilePreClose}
+                </div>
+              </button>
               <button
                 type="button"
                 onClick={() => {
-                  runAutoMatching();
-                  onOpenTab('bengaluruMap');
+                  const id = liveData.scopedBatches[0]?.batch.id;
+                  if (id) onOpenBatchTwin(id);
+                  else onOpenTab('foodTwin');
                 }}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-full bg-white/15 active:bg-white/25 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                className="p-3 text-center active:bg-[#FBF9F5] transition-colors"
               >
-                <Sparkles className="w-3.5 h-3.5 text-[#F5A623]" />
-                <span>Match Now</span>
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.tabs.mobileTwin}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#2A2F38] mt-0.5 tabular-nums">
+                  {liveData.restTotalBatches}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.common.active}
+                </div>
               </button>
-            </div>
-          </div>
-        </section>
-
-        {/* Compact 3-Tile Live Metrics Row */}
-        <section className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenTab('areaPool')}
-            className="rounded-xl bg-[#0F2D23] text-white p-2.5 text-left"
-          >
-            <div className="text-[10px] text-[#C7DDD4]">Confirmed</div>
-            <div className="font-mono text-xl font-bold text-[#F5A623] leading-tight mt-0.5 tabular-nums">
-              {liveData.confirmedServings}
-            </div>
-            <div className="text-[10px] text-[#C7DDD4]">servings</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTab('areaPool')}
-            className="rounded-xl bg-white border border-[#E7E1D5] p-2.5 text-left"
-          >
-            <div className="text-[10px] text-[#66756D]">Expected</div>
-            <div className="font-mono text-xl font-bold text-[#C86D0B] leading-tight mt-0.5 tabular-nums">
-              {liveData.expectedServings}
-            </div>
-            <div className="text-[10px] text-[#66756D]">pre-close</div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onOpenTab('bengaluruMap')}
-            className="rounded-xl bg-white border border-[#E7E1D5] p-2.5 text-left"
-          >
-            <div className="text-[10px] text-[#66756D]">Served</div>
-            <div className="font-mono text-xl font-bold text-[#146C38] leading-tight mt-0.5 tabular-nums">
-              {liveData.deliveredServings}
-            </div>
-            <div className="text-[10px] text-[#66756D]">{liveData.openRequestsCount} open req</div>
-          </button>
-        </section>
-
-        {/* Compact Horizontal Scroll Role Shortcuts */}
-        <section className="space-y-1.5">
-          <div className="text-xs font-bold text-[#16241E] px-0.5">Role Desks</div>
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            {roleShortcuts.map(([role, label, Icon]) => (
+            </>
+          ) : role === 'driver' ? (
+            <>
               <button
-                key={role}
                 type="button"
-                onClick={() => onSelectRole(role)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#E7E1D5] active:bg-[#F2F7F5] text-xs font-semibold text-[#16241E] inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                onClick={() => onOpenTab('workspace')}
+                className="p-3 text-center active:bg-[#EFF7F4] transition-colors"
               >
-                <Icon className="w-3.5 h-3.5 text-[#E68A12]" />
-                <span>{label}</span>
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.tabs.mobileDesk}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#139A78] mt-0.5 tabular-nums">
+                  {liveData.driverActiveCount}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.common.active}
+                </div>
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => onOpenTab('workspace')}
+                className="p-3 text-center active:bg-[#FCF2EC] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.common.completed}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#EA6C53] mt-0.5 tabular-nums">
+                  {activeDriver?.completedDeliveries ?? 0}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.common.meals}
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenTab('bengaluruMap')}
+                className="p-3 text-center active:bg-[#FBF9F5] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.tabs.mobileMap}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#2A2F38] mt-0.5 tabular-nums">
+                  {liveData.driverJobs.length}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.map.routesCount}
+                </div>
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenTab(role === 'centre' ? 'workspace' : 'areaPool')
+                }
+                className="p-3 text-center active:bg-[#EFF7F4] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {role === 'centre'
+                    ? t.centre.safeBatchesCount
+                    : t.landing.mobileConfirmed}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#139A78] mt-0.5 tabular-nums">
+                  {role === 'centre'
+                    ? liveData.nearbyCount
+                    : liveData.confirmedServings}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {t.common.servings}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenTab(role === 'centre' ? 'bengaluruMap' : 'areaPool')
+                }
+                className="p-3 text-center active:bg-[#FCF2EC] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {role === 'centre'
+                    ? t.tabs.mobileMap
+                    : t.landing.mobileExpected}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#EA6C53] mt-0.5 tabular-nums">
+                  {role === 'centre'
+                    ? liveData.centreDeliveries.length
+                    : liveData.expectedServings}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {role === 'centre'
+                    ? t.common.active
+                    : t.landing.mobilePreClose}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onOpenTab('bengaluruMap')}
+                className="p-3 text-center active:bg-[#FBF9F5] transition-colors"
+              >
+                <div className="text-[10px] font-medium text-[#6B7280] truncate">
+                  {t.landing.mobileServed}
+                </div>
+                <div className="font-mono text-xl font-bold text-[#2A2F38] mt-0.5 tabular-nums">
+                  {liveData.deliveredServings}
+                </div>
+                <div className="text-[10px] text-[#6B7280] truncate">
+                  {liveData.openRequestsCount} {t.landing.mobileOpen}
+                </div>
+              </button>
+            </>
+          )}
         </section>
 
-        {/* Compact Module List Cards (Small Horizontal Thumbnail Rows) */}
-        <section className="space-y-2">
-          <div className="text-xs font-bold text-[#16241E] px-0.5">Live Modules</div>
-          <div className="space-y-2">
-            {moduleCards.map((card) => (
+        {/* 3. Role-Scoped Featured Modules (Readable 2-line Cards) */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="w-4 h-0.5 bg-[#EA6C53] rounded-full" />
+              <h2 className="font-display text-sm font-bold text-[#2A2F38]">
+                {t.landing.featuredModules}
+              </h2>
+            </div>
+            <span className="text-[11px] font-medium text-[#6B7280]">
+              {t.roles[role]}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {featuredCards.map((card) => (
               <button
-                key={card.title}
+                key={card.key}
                 type="button"
                 onClick={card.onClick}
-                className="w-full rounded-xl bg-white border border-[#E7E1D5] active:bg-[#FAF8F3] p-2.5 flex items-center gap-3 text-left transition-colors"
+                className={`w-full ${card.bgClass} p-3.5 flex items-start gap-3.5 text-left active:scale-[0.99] transition-transform`}
               >
-                <img
-                  src={card.image}
-                  alt={card.alt}
-                  referrerPolicy="no-referrer"
-                  className="w-13 h-13 rounded-lg object-cover shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="font-display font-bold text-sm text-[#16241E] truncate">
-                    {card.shortTitle}
+                <div className="w-20 h-14 bg-white/90 rounded-xl border border-[#EAE6DD] p-1.5 shrink-0 flex items-center justify-center overflow-hidden">
+                  {card.vignette}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="font-display font-bold text-[15px] text-[#2A2F38] leading-snug">
+                    {card.title}
                   </div>
-                  <div className="text-[11px] text-[#4B5D54] truncate mt-0.5">
-                    {card.shortDesc}
+                  <p className="text-[11px] text-[#4A5260] leading-relaxed line-clamp-2">
+                    {card.desc}
+                  </p>
+                  <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#EA6C53] pt-0.5">
+                    <span>{card.cta}</span>
+                    <ArrowRight className="w-3 h-3" />
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#66756D] shrink-0" />
               </button>
             ))}
           </div>
         </section>
 
-        {/* Compact Live Rescue Batches List */}
-        <section className="space-y-2">
-          <div className="flex items-center justify-between px-0.5">
-            <div className="text-xs font-bold text-[#16241E]">Live Surplus Batches</div>
-            <button
-              type="button"
-              onClick={() => onOpenTab('areaPool')}
-              className="text-[11px] font-semibold text-[#C86D0B]"
-            >
-              See all
-            </button>
-          </div>
-          <div className="rounded-xl bg-white border border-[#E7E1D5] divide-y divide-[#EFEAE0]">
-            {liveData.activeBatches.map(({ batch, spoilage }) => (
-              <div
-                key={batch.id}
-                className="p-2.5 flex items-center justify-between gap-2.5"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#66756D]">
-                    <span className="font-bold text-[#154334]">{batch.id}</span>
-                    <span>·</span>
-                    <span>{spoilage.tempC}°C</span>
-                    <span>·</span>
-                    <span>{spoilage.safeTimeLeftMinutes}m left</span>
-                  </div>
-                  <div className="text-xs font-semibold text-[#16241E] truncate mt-0.5">
-                    {batch.restaurantName}
-                  </div>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <StatusIndicator status={spoilage.status} compact />
-                    <span className="text-[11px] text-[#4B5D54] truncate">
-                      {batch.confirmedServings || batch.expectedServings} serv
-                    </span>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onOpenBatchTwin(batch.id)}
-                  className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#154334]/30 text-[11px] font-semibold text-[#154334] inline-flex items-center gap-1 shrink-0"
-                >
-                  <Box className="w-3 h-3" />
-                  <span>3D</span>
-                </button>
+        {/* 4. Role-Scoped Queue List */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="min-w-0">
+              <div className="font-display text-sm font-bold text-[#2A2F38] truncate">
+                {t.roleHome.roleQueueTitle[role]}
               </div>
-            ))}
-          </div>
-        </section>
-      </div>
-
-      {/* ===================================================================== */}
-      {/* DESKTOP EDITORIAL VIEW (md+) — Clean, Balanced Proportions            */}
-      {/* ===================================================================== */}
-      <div className="hidden md:block space-y-12 pb-8">
-        {/* 1. CLEAN FULL-BLEED DOCUMENTARY HERO */}
-        <section className="relative rounded-[24px] overflow-hidden min-h-[400px] lg:min-h-[440px] flex flex-col justify-between shadow-[0_20px_50px_-24px_rgba(12,37,29,0.4)]">
-          <img
-            src={PHOTO_COMMUNITY_FEAST}
-            alt="Bengaluru community dining hall where elders and volunteers share freshly cooked South Indian meals"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0B221A]/90 via-[#123328]/72 to-[#0B221A]/30" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B221A]/88 via-transparent to-[#0B221A]/20" />
-
-          <div className="relative z-10 max-w-2xl px-8 lg:px-12 pt-10 lg:pt-12 pb-6 space-y-4">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold tracking-wide text-[#F5A623]">
-              <HeartHandshake className="w-4 h-4" />
-              <span>Basavanagudi–Jayanagar · {t.demoDataLabel}</span>
+              <div className="text-[11px] text-[#6B7280] line-clamp-1">
+                {t.roleHome.roleQueueSub[role]}
+              </div>
             </div>
-
-            <h1 className="font-display text-[clamp(2rem,3.6vw,3.1rem)] font-bold leading-[1.1] tracking-tight text-white">
-              <span className="text-[#F5A623]">Good food,</span> to the right people, in time.
-            </h1>
-
-            <p className="text-sm text-[#E5EFEA] leading-relaxed max-w-lg">
-              Real-time surplus rescue across Bengaluru kitchens, hubs, and community dining
-              halls—guided by a live 3D cooling and spoilage twin.
-            </p>
-
-            <div className="flex flex-wrap items-center gap-3.5 pt-1">
+            {isCoordinator && (
               <button
                 type="button"
                 onClick={onRunEveningSim}
-                className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#E68A12] hover:bg-[#CF7809] text-white text-sm font-bold inline-flex items-center gap-2 shadow-lg shadow-[#E68A12]/25 transition-all whitespace-nowrap cursor-pointer"
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#FCEEE7] text-[#EA6C53] text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
               >
-                <span>{t.common.runEveningSim}</span>
-                <ArrowRight className="w-4 h-4" />
+                <Play className="w-3 h-3 fill-current" />
+                <span>{t.landing.mobileRunSim}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenTab('foodTwin')}
-                className="min-h-[44px] pl-1.5 pr-4 py-1.5 rounded-full bg-white/12 hover:bg-white/20 text-white text-sm font-semibold inline-flex items-center gap-2.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <span className="w-8 h-8 rounded-full bg-[#E68A12] text-white flex items-center justify-center shrink-0">
-                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-                </span>
-                <span>3D Food Twin</span>
-              </button>
-            </div>
+            )}
           </div>
 
-          {/* Clean Live Footer Bar inside Hero */}
-          <div className="relative z-10 px-8 lg:px-12 py-3.5 border-t border-white/15 bg-[#0B221A]/55 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-6 text-xs text-[#E5EFEA]">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#F5A623] shrink-0" />
-                <span>5°C–60°C Danger Clock Enforced</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#F5A623] shrink-0" />
-                <span>Expired Batches Auto-Blocked</span>
-              </span>
-            </div>
-
-            <div className="text-xs text-[#E5EFEA] font-mono tabular-nums">
-              <strong className="text-[#F5A623] text-sm">{liveData.confirmedServings}</strong>{' '}
-              confirmed · <strong>{liveData.expectedServings}</strong> expected ·{' '}
-              <strong>{liveData.deliveredServings}</strong> served
-            </div>
-          </div>
-        </section>
-
-        {/* 2. LIVE BENGALURU PULSE */}
-        <section className="grid grid-cols-12 gap-8 lg:gap-10 items-center">
-          {/* Left: Authentic 2-photo Documentary Collage + Live Pool Counter */}
-          <div className="col-span-6 relative">
-            <div className="grid grid-cols-12 gap-3.5 items-end">
-              <div className="col-span-7">
-                <div className="rounded-2xl overflow-hidden shadow-[0_14px_30px_-14px_rgba(21,67,52,0.2)] border-4 border-white">
-                  <img
-                    src={PHOTO_VOLUNTEER_SCOOTER}
-                    alt="Bengaluru NGO volunteer strapping clean stainless steel food carriers onto a scooter beneath leafy trees"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-48 object-cover"
-                  />
+          <div className="rounded-2xl bg-white border border-[#EAE6DD] divide-y divide-[#EFEAE0] overflow-hidden">
+            {role === 'driver' ? (
+              liveData.driverJobs.length === 0 ? (
+                <div className="p-5 text-center text-xs text-[#6B7280]">
+                  {t.roleHome.noQueueItems}
                 </div>
-              </div>
-
-              <div className="col-span-5">
-                <motion.div
-                  key={liveData.confirmedServings}
-                  initial={{ scale: 0.96, opacity: 0.85 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  transition={{ duration: 0.25 }}
-                  className="rounded-2xl bg-[#E68A12] text-white p-4 shadow-[0_12px_26px_-10px_rgba(230,138,18,0.38)]"
-                >
-                  <div className="text-xs font-medium text-white/90">Live Area Pool</div>
-                  <div className="font-mono text-3xl font-bold mt-1 tabular-nums">
-                    {liveData.confirmedServings}
+              ) : (
+                liveData.driverJobs.map((job) => (
+                  <div
+                    key={job.id}
+                    className="p-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-[10px] font-mono text-[#6B7280]">
+                        <span className="font-bold text-[#139A78]">{job.id}</span> ·{' '}
+                        {localizeJobStatus(job.status, lang)} · {job.estimatedMinutes}m
+                      </div>
+                      <div className="text-xs font-semibold text-[#2A2F38] truncate">
+                        {job.restaurantName} → {job.centreName}
+                      </div>
+                      <div className="text-[11px] text-[#6B7280] tabular-nums">
+                        {job.servings} {t.common.servings} · {job.estimatedDistanceKm} km
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('workspace')}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] text-xs font-semibold text-[#2A2F38] shrink-0"
+                    >
+                      {t.roleHome.openDeskBtn}
+                    </button>
                   </div>
-                  <div className="text-[11px] text-white/90 mt-0.5">
-                    servings ready right now
-                  </div>
-                </motion.div>
+                ))
+              )
+            ) : liveData.scopedBatches.length === 0 ? (
+              <div className="p-5 text-center text-xs text-[#6B7280]">
+                {t.roleHome.noQueueItems}
               </div>
-
-              <div className="col-span-8 col-start-2 -mt-5 relative z-10">
-                <div className="rounded-2xl overflow-hidden shadow-[0_16px_34px_-14px_rgba(21,67,52,0.22)] border-4 border-white">
-                  <img
-                    src={PHOTO_HUB_CHECK}
-                    alt="Food safety coordinator checking hot dal temperature with a digital probe at the Bengaluru sort hub"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-40 object-cover"
-                  />
-                </div>
-              </div>
-
-              <div className="col-span-3 flex justify-end pb-2">
-                <div className="w-14 h-12 dot-pattern-saffron opacity-55" aria-hidden="true" />
-              </div>
-            </div>
-          </div>
-
-          {/* Right: Live Interactive Surplus Feed */}
-          <div className="col-span-6 space-y-5">
-            <div className="space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#C86D0B]">
-                <ShieldCheck className="w-4 h-4" />
-                <span>Live Rescue Feed</span>
-              </div>
-              <h2 className="font-display text-2xl lg:text-3xl font-bold text-[#16241E] leading-tight">
-                Every batch tracked live from kitchen to table
-              </h2>
-              <p className="text-xs sm:text-sm text-[#4B5D54] leading-relaxed">
-                Select any active Bengaluru batch to open its live 3D cooling twin, or match{' '}
-                {liveData.openRequestsCount} open centre requests.
-              </p>
-            </div>
-
-            <div className="divide-y divide-[#E7E1D5] border-y border-[#E7E1D5]">
-              {liveData.activeBatches.map(({ batch, spoilage }) => (
+            ) : (
+              liveData.scopedBatches.map(({ batch, spoilage }) => (
                 <div
                   key={batch.id}
-                  className="py-2.5 flex items-center justify-between gap-3"
+                  className="p-3.5 flex items-center justify-between gap-3"
                 >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="flex items-center gap-2 text-[11px] text-[#66756D] font-mono">
-                      <span className="font-bold text-[#154334]">{batch.id}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>{batch.stage}</span>
-                      <span aria-hidden="true">·</span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#6B7280]">
+                      <span className="font-bold text-[#139A78]">{batch.id}</span>
+                      <span>·</span>
+                      <span>{localizeStage(batch.stage, lang)}</span>
+                      <span>·</span>
                       <span className="tabular-nums">{spoilage.tempC}°C</span>
                     </div>
-                    <div className="font-semibold text-sm text-[#16241E] truncate">
-                      {batch.restaurantName} —{' '}
-                      <span className="font-normal text-[#4B5D54]">{batch.dishSummary}</span>
+                    <div className="text-xs font-semibold text-[#2A2F38] truncate">
+                      {batch.restaurantName}
                     </div>
-                    <div className="flex items-center gap-2.5 text-xs tabular-nums">
+                    <div className="flex items-center gap-2">
                       <StatusIndicator status={spoilage.status} compact />
-                      <span className="text-[#4B5D54]">
-                        Safe left {spoilage.safeTimeLeftMinutes}m
+                      <span className="text-[11px] text-[#6B7280] truncate tabular-nums">
+                        {batch.confirmedServings || batch.expectedServings}{' '}
+                        {t.common.servShort} · {spoilage.safeTimeLeftMinutes}m
                       </span>
                     </div>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onOpenBatchTwin(batch.id)}
-                    className="min-h-[36px] px-3 py-1.5 rounded-full border border-[#154334]/25 hover:border-[#154334] hover:bg-[#F2F7F5] text-xs font-semibold text-[#154334] inline-flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
-                  >
-                    <Box className="w-3.5 h-3.5" />
-                    <span>3D Twin</span>
-                  </button>
+                  {role === 'centre' ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('workspace')}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] text-xs font-semibold text-[#2A2F38] shrink-0"
+                    >
+                      {t.roleHome.openDeskBtn}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onOpenBatchTwin(batch.id)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] text-xs font-semibold text-[#2A2F38] inline-flex items-center gap-1 shrink-0"
+                    >
+                      <Box className="w-3.5 h-3.5 text-[#EA6C53]" />
+                      <span>3D</span>
+                    </button>
+                  )}
                 </div>
+              ))
+            )}
+          </div>
+        </section>
+
+        {/* 5. Mobile Quick Role Desk Switcher (Admin) & Smart Match CTA */}
+        {role === 'admin' && (
+          <section className="rounded-2xl bg-white border border-[#EAE6DD] p-3.5 space-y-2.5">
+            <div>
+              <div className="font-display text-sm font-bold text-[#2A2F38]">
+                {t.roleHome.roleActionTitle.admin}
+              </div>
+              <div className="text-[11px] text-[#6B7280]">
+                {t.roleHome.roleActionSub.admin}
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {roleShortcuts.map(([r, label, Icon]) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => onSelectRole(r)}
+                  className="min-h-[42px] px-2.5 py-2 rounded-xl border border-[#EAE6DD] bg-[#FBF9F5] text-[11px] font-semibold text-[#2A2F38] flex items-center gap-2 text-left"
+                >
+                  <Icon className="w-3.5 h-3.5 text-[#EA6C53] shrink-0" />
+                  <span className="truncate">{label}</span>
+                </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                runAutoMatching();
+                onOpenTab('bengaluruMap');
+              }}
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-[#139A78] text-white text-xs font-bold inline-flex items-center justify-center gap-2"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>{t.landing.runSmartAcross}</span>
+            </button>
+          </section>
+        )}
+      </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+      {/* ===================================================================== */}
+      {/* DESKTOP ARCHITECTURAL ILLUSTRATION EDITION (md+)                      */}
+      {/* ===================================================================== */}
+      <div className="hidden md:block space-y-12 pb-8">
+        {/* 1. HERO SHEET */}
+        <section className="rounded-2xl bg-white border border-[#EAE6DD] shadow-[0_24px_60px_-28px_rgba(42,47,56,0.12)] overflow-hidden">
+          <div className="pt-10 lg:pt-12 px-8 text-center max-w-3xl mx-auto space-y-2.5">
+            <div className="text-xs font-bold uppercase tracking-wider text-[#139A78]">
+              {t.roles[role]} · {t.roleHome.activeDeskBadge}
+            </div>
+            <h1 className="font-display font-bold tracking-tight text-[#2A2F38] leading-[1.12] text-[clamp(2.4rem,4.2vw,3.4rem)]">
+              {t.landing.heroTitle}
+            </h1>
+            <p className="text-sm text-[#6B7280]">
+              {t.roleHome.roleHeroSubtitle[role]}
+            </p>
+            <div className="pt-1 text-xs font-semibold text-[#EA6C53] tabular-nums">
+              {heroStatsLine}
+            </div>
+          </div>
+
+          {/* Floating Search/Dispatch Bar (Role-Scoped Tabs & Action) */}
+          <div className="max-w-3xl mx-auto px-6 mt-7 relative z-10">
+            <div className="inline-flex items-center">
+              <button
+                type="button"
+                onClick={() => setBarTab('rescue')}
+                className={`px-4 py-2 rounded-t-lg text-xs font-bold transition-colors cursor-pointer ${
+                  barTab === 'rescue'
+                    ? 'bg-[#2A2F38] text-white'
+                    : 'bg-[#F3EFE7] text-[#6B7280] hover:text-[#2A2F38]'
+                }`}
+              >
+                {role === 'restaurant'
+                  ? t.tabs.deskByRole.restaurant
+                  : role === 'centre'
+                    ? t.tabs.deskByRole.centre
+                    : role === 'driver'
+                      ? t.tabs.deskByRole.driver
+                      : t.landing.tabSurplusRescue}
+              </button>
+              {(role === 'restaurant' || isCoordinator) && (
+                <button
+                  type="button"
+                  onClick={() => setBarTab('twin')}
+                  className={`px-4 py-2 rounded-t-lg text-xs font-bold transition-colors cursor-pointer ${
+                    barTab === 'twin'
+                      ? 'bg-[#2A2F38] text-white'
+                      : 'bg-[#F3EFE7] text-[#6B7280] hover:text-[#2A2F38]'
+                  }`}
+                >
+                  {role === 'restaurant' ? t.tabs.myFoodTwin : t.landing.tabFoodTwin}
+                </button>
+              )}
+            </div>
+
+            <div className="floating-search-bar rounded-tl-none p-2 sm:p-2.5 grid grid-cols-12 items-center gap-2">
+              <div className="col-span-4 px-3 py-1 border-r border-[#EAE6DD]">
+                {role === 'restaurant' ? (
+                  <>
+                    <label
+                      htmlFor="hero-kitchen"
+                      className="block text-[11px] font-medium text-[#6B7280]"
+                    >
+                      {t.roleHome.yourKitchenLabel}
+                    </label>
+                    <select
+                      id="hero-kitchen"
+                      value={activeRest?.id ?? ''}
+                      onChange={(e) => setActiveRestaurantId(e.target.value)}
+                      className="w-full text-xs font-semibold text-[#2A2F38] bg-transparent focus:outline-none mt-0.5 cursor-pointer truncate"
+                    >
+                      {areaRestaurants.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                ) : (
+                  <>
+                    <label
+                      htmlFor="hero-area"
+                      className="block text-[11px] font-medium text-[#6B7280]"
+                    >
+                      {t.landing.neighbourhood}
+                    </label>
+                    <select
+                      id="hero-area"
+                      value={state.activeAreaId}
+                      onChange={(e) => setActiveAreaId(e.target.value)}
+                      className="w-full text-xs font-semibold text-[#2A2F38] bg-transparent focus:outline-none mt-0.5 cursor-pointer"
+                    >
+                      {BENGALURU_AREAS.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {localizeAreaName(a.id, a.name, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </div>
+
+              <div className="col-span-3 px-3 py-1 border-r border-[#EAE6DD]">
+                <label
+                  htmlFor="hero-diet"
+                  className="block text-[11px] font-medium text-[#6B7280]"
+                >
+                  {t.landing.dietaryFilter}
+                </label>
+                <select
+                  id="hero-diet"
+                  value={dietQuery}
+                  onChange={(e) =>
+                    setDietQuery(e.target.value as 'all' | 'veg' | 'non-veg')
+                  }
+                  className="w-full text-xs font-semibold text-[#2A2F38] bg-transparent focus:outline-none mt-0.5 cursor-pointer"
+                >
+                  <option value="all">{t.landing.allDiets}</option>
+                  <option value="veg">{t.landing.vegOnly}</option>
+                  <option value="non-veg">{t.landing.nonVegMixed}</option>
+                </select>
+              </div>
+
+              <div className="col-span-3 px-3 py-1">
+                <div className="text-[11px] font-medium text-[#6B7280]">
+                  {role === 'restaurant'
+                    ? t.common.confirmed
+                    : role === 'driver'
+                      ? t.tabs.deskByRole.driver
+                      : t.landing.activeNeed}
+                </div>
+                <div className="text-xs font-semibold text-[#2A2F38] mt-0.5 tabular-nums truncate">
+                  {role === 'restaurant'
+                    ? `${liveData.restConfirmed} ${t.common.servShort} · ${liveData.restExpected} ${t.common.expected}`
+                    : role === 'driver'
+                      ? `${liveData.driverActiveCount} ${t.common.active} · ${activeDriver?.completedDeliveries ?? 0} ${t.common.completed}`
+                      : `${liveData.openRequestsCount} ${t.landing.centresOpen} · ${liveData.deliveredServings} ${t.landing.served}`}
+                </div>
+              </div>
+
+              <div className="col-span-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleHeroBarSubmit}
+                  className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-[#EA6C53] hover:bg-[#D85840] text-white text-xs font-bold transition-colors whitespace-nowrap cursor-pointer truncate"
+                >
+                  {primaryBarCtaLabel}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="-mt-6">
+            <BengaluruSkylineIllustration />
+          </div>
+        </section>
+
+        {/* 2. FEATURED MODULES (Strictly Role-Scoped Cards) */}
+        <section className="space-y-6">
+          <div className="text-center space-y-2">
+            <div className="text-xs font-medium text-[#6B7280]">
+              {t.landing.featuredModules}
+            </div>
+            <div className="w-6 h-0.5 bg-[#EA6C53] mx-auto rounded-full" />
+            <h2 className="font-display text-2xl font-bold text-[#2A2F38]">
+              {t.roles[role]} · {t.landing.curatedAcross}
+            </h2>
+          </div>
+
+          <div
+            className={`grid gap-5 ${
+              featuredCards.length === 2 ? 'grid-cols-2 max-w-4xl mx-auto' : 'grid-cols-3'
+            }`}
+          >
+            {featuredCards.map((card) => (
+              <button
+                key={card.key}
+                type="button"
+                onClick={card.onClick}
+                className={`${card.bgClass} p-6 pb-4 flex flex-col justify-between text-left hover:-translate-y-0.5 transition-transform cursor-pointer group`}
+              >
+                <div className="space-y-2">
+                  <h3 className="font-display text-xl font-bold text-[#2A2F38]">
+                    {card.title}
+                  </h3>
+                  <p className="text-xs text-[#4A5260] leading-relaxed">{card.desc}</p>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#EA6C53] pt-1">
+                    <span>{card.cta}</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </div>
+
+                <div className="pt-5">{card.vignette}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 3. ROLE-SCOPED QUEUE + ROLE ACTIONS */}
+        <section className="editorial-card p-6 grid grid-cols-12 gap-8 items-start">
+          <div className="col-span-7 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-[#2A2F38]">
+                  {t.roleHome.roleQueueTitle[role]}
+                </h2>
+                <p className="text-xs text-[#6B7280]">
+                  {t.roleHome.roleQueueSub[role]}
+                </p>
+              </div>
+              {isCoordinator && (
+                <button
+                  type="button"
+                  onClick={onRunEveningSim}
+                  className="min-h-[34px] px-3 py-1 rounded-md bg-[#E6F8F3] text-[#139A78] hover:bg-[#D4F3EA] text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  <span>{t.common.runEveningSim}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="divide-y divide-[#EAE6DD] border-y border-[#EAE6DD]">
+              {role === 'driver' ? (
+                liveData.driverJobs.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-[#6B7280]">
+                    {t.roleHome.noQueueItems}
+                  </div>
+                ) : (
+                  liveData.driverJobs.map((job) => (
+                    <div
+                      key={job.id}
+                      className="py-3 flex items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex items-center gap-2 text-[11px] font-mono text-[#6B7280]">
+                          <span className="font-bold text-[#139A78]">{job.id}</span>
+                          <span>·</span>
+                          <span>{localizeJobStatus(job.status, lang)}</span>
+                          <span>·</span>
+                          <span className="tabular-nums">{job.estimatedMinutes}m</span>
+                        </div>
+                        <div className="text-sm font-semibold text-[#2A2F38] truncate">
+                          {job.restaurantName} → {job.centreName}
+                        </div>
+                        <div className="text-xs text-[#6B7280] tabular-nums">
+                          {job.servings} {t.common.servings} · {job.estimatedDistanceKm} km
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTab('workspace')}
+                        className="min-h-[36px] px-3 py-1.5 rounded-md border border-[#EAE6DD] bg-[#FBF9F5] hover:border-[#2A2F38] text-xs font-semibold text-[#2A2F38] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Truck className="w-3.5 h-3.5 text-[#EA6C53]" />
+                        <span>{t.roleHome.openDeskBtn}</span>
+                      </button>
+                    </div>
+                  ))
+                )
+              ) : liveData.scopedBatches.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#6B7280]">
+                  {t.roleHome.noQueueItems}
+                </div>
+              ) : (
+                liveData.scopedBatches.map(({ batch, spoilage }) => (
+                  <div
+                    key={batch.id}
+                    className="py-3 flex items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 text-[11px] font-mono text-[#6B7280]">
+                        <span className="font-bold text-[#139A78]">{batch.id}</span>
+                        <span>·</span>
+                        <span>{localizeStage(batch.stage, lang)}</span>
+                        <span>·</span>
+                        <span className="tabular-nums">{spoilage.tempC}°C</span>
+                      </div>
+                      <div className="text-sm font-semibold text-[#2A2F38] truncate">
+                        {batch.restaurantName} —{' '}
+                        <span className="font-normal text-[#6B7280]">
+                          {batch.dishSummary}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs tabular-nums">
+                        <StatusIndicator status={spoilage.status} compact />
+                        <span className="text-[#6B7280]">
+                          {t.common.safeLeft} {spoilage.safeTimeLeftMinutes}m
+                        </span>
+                      </div>
+                    </div>
+
+                    {role === 'centre' ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTab('workspace')}
+                        className="min-h-[36px] px-3 py-1.5 rounded-md border border-[#EAE6DD] bg-[#FBF9F5] hover:border-[#2A2F38] text-xs font-semibold text-[#2A2F38] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <HeartHandshake className="w-3.5 h-3.5 text-[#139A78]" />
+                        <span>{t.roleHome.openDeskBtn}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onOpenBatchTwin(batch.id)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-md border border-[#EAE6DD] bg-[#FBF9F5] hover:border-[#2A2F38] text-xs font-semibold text-[#2A2F38] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                      >
+                        <Box className="w-3.5 h-3.5 text-[#EA6C53]" />
+                        <span>{t.common.inspect3d}</span>
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="col-span-5 space-y-4">
+            <div>
+              <h2 className="font-display text-lg font-bold text-[#2A2F38]">
+                {t.roleHome.roleActionTitle[role]}
+              </h2>
+              <p className="text-xs text-[#6B7280] mt-0.5">
+                {t.roleHome.roleActionSub[role]}
+              </p>
+            </div>
+
+            {role === 'admin' ? (
+              <div className="space-y-2">
+                {roleShortcuts.map(([r, label, Icon]) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => onSelectRole(r)}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#FCF2EC] hover:border-[#F3E2D8] text-xs font-semibold text-[#2A2F38] flex items-center justify-between transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Icon className="w-4 h-4 text-[#EA6C53]" />
+                      <span>{label}</span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenTab('workspace')}
+                  className="w-full min-h-[46px] px-4 py-2 rounded-lg bg-[#EA6C53] hover:bg-[#D85840] text-white text-xs font-bold flex items-center justify-between transition-colors cursor-pointer"
+                >
+                  <span>{t.tabs.deskByRole[role]}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                {(role === 'restaurant' || role === 'hub') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = liveData.scopedBatches[0]?.batch.id;
+                      if (id) onOpenBatchTwin(id);
+                      else onOpenTab('foodTwin');
+                    }}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#EFF7F4] text-xs font-semibold text-[#2A2F38] flex items-center justify-between transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Box className="w-4 h-4 text-[#139A78]" />
+                      <span>
+                        {role === 'restaurant' ? t.tabs.myFoodTwin : t.tabs.foodTwin}
+                      </span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                  </button>
+                )}
+
+                {role === 'hub' && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab('areaPool')}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#EFF7F4] text-xs font-semibold text-[#2A2F38] flex items-center justify-between transition-colors cursor-pointer"
+                  >
+                    <span>{t.tabs.areaPool}</span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                  </button>
+                )}
+
+                {(role === 'centre' || role === 'driver' || role === 'hub') && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab('bengaluruMap')}
+                    className="w-full min-h-[44px] px-4 py-2 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] hover:bg-[#FCF2EC] text-xs font-semibold text-[#2A2F38] flex items-center justify-between transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <MapIcon className="w-4 h-4 text-[#EA6C53]" />
+                      <span>
+                        {role === 'driver'
+                          ? t.tabs.routeMap
+                          : role === 'centre'
+                            ? t.tabs.deliveryMap
+                            : t.tabs.hubMap}
+                      </span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5 text-[#6B7280]" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {isCoordinator && (
               <button
                 type="button"
                 onClick={() => {
                   runAutoMatching();
                   onOpenTab('bengaluruMap');
                 }}
-                className="min-h-[42px] px-5 py-2 rounded-full bg-[#154334] hover:bg-[#0C251D] text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-[#139A78] hover:bg-[#0F7D61] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <Sparkles className="w-4 h-4 text-[#F5A623]" />
-                <span>Match &amp; Dispatch Now</span>
+                <Sparkles className="w-4 h-4" />
+                <span>{t.landing.runSmartAcross}</span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenTab('areaPool')}
-                className="min-h-[42px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold text-[#C86D0B] hover:text-[#154334] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <span>Inspect Area Pool</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </section>
-
-        {/* 3. WELL-PROPORTIONED 3-CARD MODULE SHOWCASE */}
-        <section className="space-y-6">
-          <div className="text-center max-w-xl mx-auto space-y-1">
-            <div className="text-xs font-semibold text-[#C86D0B]">Explore Live Modules</div>
-            <h2 className="font-display text-2xl font-bold text-[#16241E]">
-              Three connected lenses on every evening rescue
-            </h2>
-          </div>
-
-          <div className="grid grid-cols-3 gap-5">
-            {moduleCards.map((card) => {
-              const Icon = card.icon;
-              return (
-                <div
-                  key={card.title}
-                  onClick={card.onClick}
-                  className="editorial-card p-5 flex flex-col items-center text-center justify-between space-y-4 hover:-translate-y-0.5 transition-transform cursor-pointer group"
-                >
-                  <div className="space-y-1.5">
-                    <h3 className="font-display text-base font-bold text-[#16241E]">
-                      {card.title}
-                    </h3>
-                    <p className="text-xs text-[#4B5D54] leading-relaxed">{card.desc}</p>
-                  </div>
-
-                  <div className="w-28 h-28 rounded-full overflow-hidden ring-4 ring-[#F4F0E7] shadow-sm">
-                    <img
-                      src={card.image}
-                      alt={card.alt}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-
-                  <span className="min-h-[36px] px-3 py-1 text-xs font-bold text-[#C86D0B] group-hover:text-[#154334] inline-flex items-center gap-1.5 transition-colors">
-                    <Icon className="w-3.5 h-3.5" />
-                    <span>{card.cta}</span>
-                    <span className="w-5 h-5 rounded-full bg-[#E68A12] text-white flex items-center justify-center">
-                      <ArrowRight className="w-3 h-3" />
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* 4. COMPACT 5-ROLE QUICK JUMP STRIP */}
-        <section className="pt-4 border-t border-[#E7E1D5]">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#16241E]">
-                Switch directly into any role desk
-              </h2>
-              <p className="text-xs text-[#4B5D54]">
-                Every upload, match, QR scan, or hub recheck syncs instantly across roles.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {roleShortcuts.map(([role, label, Icon]) => (
-                <button
-                  key={role}
-                  type="button"
-                  onClick={() => onSelectRole(role)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-white hover:bg-[#154334] text-[#16241E] hover:text-white border border-[#E7E1D5] hover:border-[#154334] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <Icon className="w-3.5 h-3.5 text-[#E68A12]" />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
+            )}
           </div>
         </section>
       </div>

@@ -6,29 +6,27 @@ import {
   Navigation,
   QrCode,
   XCircle,
-  Box,
   AlertTriangle,
-  Sparkles,
 } from 'lucide-react';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  localizeDriverStatus,
+  localizeJobStatus,
+} from '../i18n/translations';
 import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import { StatusIndicator } from './StatusIndicator';
 import { QrCodeBox } from './QrCodeBox';
+import { MapScooterVignette } from './Illustrations';
 
 interface DriverModuleProps {
-  onOpenTwin: (batchId: string) => void;
+  onOpenTwin?: (batchId: string) => void;
 }
 
-const DRIVER_DELIVERY_PHOTO =
-  '/src/assets/images/bengaluru_volunteer_delivery_1797334427381.jpg';
-
-export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
+export const DriverModule: React.FC<DriverModuleProps> = () => {
   const {
     state,
     referenceTimeMs,
-    openBatchTwin,
-    runAutoMatching,
     driverAcceptJob,
     driverDeclineJob,
     driverScanQrAndAdvance,
@@ -36,9 +34,11 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
   } = useAnnaSeva();
   const t = TRANSLATIONS[state.language];
 
-  const [selectedDriverId, setSelectedDriverId] = useState<string>(
-    state.drivers[0]?.id ?? 'D-01',
-  );
+  const [selectedDriverId, setSelectedDriverId] = useState<string>(() => {
+    const alertedJob = state.deliveries.find((j) => j.status === 'Awaiting Driver');
+    if (alertedJob) return alertedJob.driverId;
+    return state.drivers[0]?.id ?? 'D-01';
+  });
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [qrInputMap, setQrInputMap] = useState<Record<string, string>>({});
   const [scanErrorMap, setScanErrorMap] = useState<Record<string, string>>({});
@@ -52,18 +52,12 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
   const activeDriver =
     state.drivers.find((d) => d.id === selectedDriverId) ?? state.drivers[0];
 
-  // Show jobs for selected driver, plus a toggle to view all active fleet alerts
-  const [viewMode, setViewMode] = useState<'my-driver' | 'all-fleet'>('all-fleet');
-
   const visibleJobs = useMemo(() => {
-    return state.deliveries.filter((job) => {
-      if (job.status === 'Cancelled') return false;
-      if (viewMode === 'my-driver' && activeDriver) {
-        return job.driverId === activeDriver.id;
-      }
-      return true;
-    });
-  }, [state.deliveries, viewMode, activeDriver]);
+    if (!activeDriver) return [];
+    return state.deliveries.filter(
+      (job) => job.status !== 'Cancelled' && job.driverId === activeDriver.id,
+    );
+  }, [state.deliveries, activeDriver]);
 
   const formatCountdown = (deadlineMs: number) => {
     const remSec = Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
@@ -84,76 +78,44 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
 
   return (
     <div className="space-y-3.5 md:space-y-6">
-      {/* Documentary Volunteer & Fleet Banner (Compact on mobile, split on desktop) */}
+      {/* Light Architectural Volunteer & Fleet Banner */}
       <div className="editorial-card overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-12">
-          <div className="hidden md:block md:col-span-4 relative min-h-[150px]">
-            <img
-              src={DRIVER_DELIVERY_PHOTO}
-              alt="Bengaluru volunteer securing a stainless steel tiffin carrier on a scooter for food rescue"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+          <div className="hidden md:flex md:col-span-4 bg-[#FCF2EC] border-r border-[#F3E2D8] items-center justify-center p-4">
+            <MapScooterVignette className="max-w-[200px]" />
           </div>
           <div className="md:col-span-8 p-3.5 md:p-5 flex flex-col justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <img
-                src={DRIVER_DELIVERY_PHOTO}
-                alt="Volunteer scooter delivery"
-                referrerPolicy="no-referrer"
-                className="md:hidden w-12 h-12 rounded-xl object-cover shrink-0"
-              />
-              <div className="min-w-0">
-                <div className="text-[11px] text-[#66756D] truncate">
-                  NGO Volunteers &amp; Simulated Bike/Cab Partners
-                </div>
-                <h2 className="font-display text-base md:text-xl font-bold text-[#154334] leading-tight">
-                  {t.driver.heading}
-                </h2>
-                <p className="text-[11px] md:text-xs text-[#4C5D54] mt-0.5 hidden sm:block">
-                  {t.driver.autoReassignNote} Partner bike/cab rides are simulated in demo mode.
-                </p>
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-[#EA6C53] truncate">
+                {t.driver.bannerSub}
               </div>
+              <h2 className="font-display text-base md:text-xl font-bold text-[#2A2F38] leading-tight">
+                {t.driver.heading}
+              </h2>
+              <p className="text-[11px] md:text-xs text-[#6B7280] mt-0.5 hidden sm:block">
+                {t.driver.autoReassignNote}
+              </p>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#EFEAE0]">
-              <div className="grid grid-cols-2 sm:flex items-center gap-1 p-0.5 bg-[#F3EFE6] rounded-lg border border-[#E5DFD2]">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('all-fleet')}
-                  className={`min-h-[34px] px-2.5 rounded-md text-[11px] md:text-xs font-semibold transition-colors ${
-                    viewMode === 'all-fleet'
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4C5D54]'
-                  }`}
-                >
-                  All Fleet ({state.deliveries.filter((j) => j.status !== 'Cancelled').length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('my-driver')}
-                  className={`min-h-[34px] px-2.5 rounded-md text-[11px] md:text-xs font-semibold transition-colors ${
-                    viewMode === 'my-driver'
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4C5D54]'
-                  }`}
-                >
-                  Single Driver
-                </button>
+              <div className="text-xs text-[#4C5D54] tabular-nums">
+                {t.driver.signedInAs}{' '}
+                <strong className="text-[#17231D]">{activeDriver?.name}</strong> ·{' '}
+                <span>{activeDriver?.vehicle}</span> ·{' '}
+                <span className="font-mono font-semibold text-[#139A78]">
+                  {activeDriver?.completedDeliveries ?? 0} {t.common.completed}
+                </span>
               </div>
 
               <select
                 value={activeDriver?.id ?? ''}
-                onChange={(e) => {
-                  setSelectedDriverId(e.target.value);
-                  setViewMode('my-driver');
-                }}
-                aria-label="Select Driver or Volunteer"
+                onChange={(e) => setSelectedDriverId(e.target.value)}
+                aria-label="Switch Active Driver"
                 className="w-full sm:w-auto min-h-[38px] px-2.5 py-1 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-xs md:text-sm font-medium"
               >
                 {state.drivers.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.name} · {d.partnerType} ({d.status})
+                    {d.name} · {d.partnerType} ({localizeDriverStatus(d.status, state.language)})
                   </option>
                 ))}
               </select>
@@ -162,67 +124,15 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
         </div>
       </div>
 
-      {/* Fleet Roster Strip (Horizontal compact mini-cards on mobile, 5-col grid on desktop) */}
-      <div className="flex overflow-x-auto gap-2 pb-1 -mx-1 px-1 md:mx-0 md:px-0 md:grid md:grid-cols-5 md:gap-3">
-        {state.drivers.map((drv) => {
-          const isSelected = activeDriver?.id === drv.id && viewMode === 'my-driver';
-          return (
-            <button
-              key={drv.id}
-              type="button"
-              onClick={() => {
-                setSelectedDriverId(drv.id);
-                setViewMode('my-driver');
-              }}
-              className={`min-w-[148px] md:min-w-0 shrink-0 text-left p-2.5 md:p-3.5 rounded-xl border transition-all ${
-                isSelected
-                  ? 'bg-[#F2F7F5] border-[#154334] shadow-xs'
-                  : 'bg-white border-[#E5DFD2] hover:bg-[#FAF8F3] hover:border-[#CFC7B5]'
-              }`}
-            >
-              <div className="text-[10px] font-medium text-[#66756D] truncate">
-                {drv.partnerType}
-              </div>
-              <div className="font-display font-bold text-xs md:text-sm text-[#17231D] mt-0.5 truncate">
-                {drv.name}
-              </div>
-              <div className="text-[11px] text-[#4C5D54] truncate">{drv.vehicle}</div>
-              <div className="mt-1.5 pt-1.5 border-t border-[#EFEAE0] flex items-center justify-between text-[11px] tabular-nums">
-                <span
-                  className={`font-semibold ${
-                    drv.status === 'On Delivery'
-                      ? 'text-[#146C38]'
-                      : drv.status === 'Alerted'
-                        ? 'text-[#B45309]'
-                        : 'text-[#4C5D54]'
-                  }`}
-                >
-                  {drv.status}
-                </span>
-                <span className="font-mono text-[#66756D]">{drv.completedDeliveries}</span>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Active Dispatch Cards */}
+      {/* Active Dispatch Cards for Signed-In Driver */}
       {visibleJobs.length === 0 ? (
-        <div className="bg-white border border-[#E5DFD2] rounded-xl p-8 text-center space-y-3">
+        <div className="bg-white border border-[#E5DFD2] rounded-xl p-8 text-center space-y-2">
           <p className="font-display text-base font-bold text-[#17231D]">
-            No delivery dispatches awaiting this driver right now
+            {t.driver.noPickupsTitle}
           </p>
-          <p className="text-sm text-[#4C5D54] max-w-md mx-auto">
-            Run Smart Matching to pair open Bengaluru centre requests with confirmed surplus batches and trigger instant driver alerts.
+          <p className="text-xs text-[#4C5D54] max-w-md mx-auto">
+            {t.driver.noPickupsSub}
           </p>
-          <button
-            type="button"
-            onClick={runAutoMatching}
-            className="min-h-[44px] px-5 py-2.5 rounded-lg bg-[#154334] hover:bg-[#0E3125] text-white text-sm font-semibold inline-flex items-center gap-2"
-          >
-            <Sparkles className="w-4 h-4 text-[#F5C443]" />
-            <span>Match Open Requests &amp; Alert Drivers</span>
-          </button>
         </div>
       ) : (
         <div className="space-y-4">
@@ -243,12 +153,12 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#66756D] font-mono">
                       <span className="font-bold text-[#154334]">{job.id}</span>
                       <span aria-hidden="true">·</span>
-                      <span>Batch {job.batchId}</span>
+                      <span>{job.batchId}</span>
                       <span aria-hidden="true">·</span>
                       <span>
                         {job.routeMode === 'direct'
-                          ? 'Direct Express (Skips Hub — Short Safe Window)'
-                          : `Via Hub · Leg ${job.leg}`}
+                          ? t.driver.directExpress
+                          : `${t.driver.viaHubLeg} ${job.leg}`}
                       </span>
                     </div>
                     <h3 className="font-display text-lg font-bold text-[#17231D]">
@@ -256,15 +166,15 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                     </h3>
                     <div className="flex flex-wrap items-center gap-3 text-xs text-[#4C5D54] tabular-nums">
                       <span>
-                        Assigned: <strong>{job.driverName}</strong> ({job.driverPartnerType})
+                        <strong>{job.driverName}</strong> ({job.driverPartnerType})
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        <strong className="font-mono text-[#17231D]">{job.servings}</strong> servings
+                        <strong className="font-mono text-[#17231D]">{job.servings}</strong> {t.common.servings}
                       </span>
                       <span aria-hidden="true">·</span>
                       <span>
-                        {job.estimatedDistanceKm} km (~{job.estimatedMinutes} min at 18 km/h)
+                        {job.estimatedDistanceKm} km (~{job.estimatedMinutes}m)
                       </span>
                       {sp && (
                         <>
@@ -275,19 +185,9 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openBatchTwin(job.batchId);
-                        onOpenTwin(job.batchId);
-                      }}
-                      className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#154334] text-[#154334] text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <Box className="w-4 h-4" />
-                      <span>3D Twin</span>
-                    </button>
-                  </div>
+                  <span className="font-mono text-xs font-semibold text-[#139A78]">
+                    {localizeJobStatus(job.status, state.language)}
+                  </span>
                 </div>
 
                 {/* State 1: Awaiting Driver Acceptance (with 3-min Auto-Reassign Timer) */}
@@ -300,9 +200,16 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                       </div>
                       <div className="font-mono text-sm font-bold text-[#B91C1C] inline-flex items-center gap-1.5 tabular-nums">
                         <Clock className="w-4 h-4" />
-                        <span>Auto-reassign in {formatCountdown(job.responseDeadlineMs)}</span>
+                        <span>{t.driver.autoReassignIn} {formatCountdown(job.responseDeadlineMs)}</span>
                       </div>
                     </div>
+
+                    <p className="text-xs font-medium text-[#78350F] bg-white/80 border border-[#F0D99C] rounded-lg px-3 py-2">
+                      {t.driver.pickupAlertMessage}{' '}
+                      <strong className="text-[#17231D]">
+                        {job.restaurantName} ({job.batchId} · {job.servings} {t.common.servings})
+                      </strong>
+                    </p>
 
                     <div className="flex flex-wrap items-center gap-2.5">
                       <button
@@ -328,7 +235,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                         onClick={() => simulateDriverTimeout(job.id)}
                         className="min-h-[44px] px-3.5 py-2 rounded-lg border border-[#E5A724] text-[#78350F] hover:bg-[#FDE68A]/50 text-xs font-semibold"
                       >
-                        Simulate 3-Min No-Response Reassign
+                        {t.driver.simulateTimeout}
                       </button>
                     </div>
                   </div>
@@ -339,7 +246,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                   <div className="lg:col-span-7 space-y-2">
                     <div className="text-xs font-semibold text-[#4C5D54] flex items-center gap-1.5">
                       <Navigation className="w-3.5 h-3.5 text-[#154334]" />
-                      <span>Ordered Stops</span>
+                      <span>{t.driver.orderedStops}</span>
                     </div>
                     <ol className="space-y-2">
                       {job.stops.map((stop, idx) => (
@@ -361,10 +268,10 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                               <div className="font-semibold">{stop.label}</div>
                               <div className="text-[11px] opacity-80">
                                 {stop.completed
-                                  ? `QR ${stop.batchId} scanned & verified`
+                                  ? `QR ${stop.batchId} · ${t.driver.completedStopPrompt}`
                                   : nextStop?.id === stop.id
-                                    ? 'Next stop · Scan QR to confirm handover'
-                                    : 'Upcoming stop'}
+                                    ? t.driver.nextStopPrompt
+                                    : t.driver.upcomingStopPrompt}
                               </div>
                             </div>
                           </div>
@@ -380,20 +287,20 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                       <div className="text-center py-4 space-y-1">
                         <CheckCircle2 className="w-8 h-8 text-[#146C38] mx-auto" />
                         <div className="font-display font-bold text-sm text-[#146C38]">
-                          Delivered &amp; QR Verified
+                          {t.driver.deliveredVerified}
                         </div>
                         <p className="text-xs text-[#4C5D54]">
-                          {job.servings} servings safely delivered to {job.centreName}.
+                          {job.servings} {t.common.servings} → {job.centreName}
                         </p>
                       </div>
                     ) : job.status === 'At Hub' ? (
                       <div className="text-center py-3 space-y-1.5">
                         <AlertTriangle className="w-7 h-7 text-[#C9880C] mx-auto" />
                         <div className="font-display font-bold text-sm text-[#17231D]">
-                          Awaiting Hub Safety Recheck
+                          {t.driver.awaitingHubTitle}
                         </div>
                         <p className="text-xs text-[#4C5D54]">
-                          Switch to the <strong>Hub</strong> role to verify temperature and dispatch Leg 2 to {job.centreName}.
+                          {t.driver.awaitingHubSub}
                         </p>
                       </div>
                     ) : job.status !== 'Awaiting Driver' && nextStop ? (
@@ -402,10 +309,10 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                           <div>
                             <div className="text-xs font-bold text-[#154334] inline-flex items-center gap-1.5">
                               <QrCode className="w-4 h-4" />
-                              <span>QR Handover Verification</span>
+                              <span>{t.driver.qrHandoverTitle}</span>
                             </div>
                             <p className="text-[11px] text-[#4C5D54] mt-0.5">
-                              Scan label for <strong>{nextStop.label}</strong>
+                              {t.driver.scanLabelFor} <strong>{nextStop.label}</strong>
                             </p>
                           </div>
                           <QrCodeBox value={job.batchId} size={58} />
@@ -421,7 +328,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                                 [job.id]: e.target.value,
                               }))
                             }
-                            placeholder={`Enter ${job.batchId}`}
+                            placeholder={job.batchId}
                             className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg border border-[#D8D1C2] bg-white font-mono text-xs"
                           />
                           <button
@@ -441,7 +348,7 @@ export const DriverModule: React.FC<DriverModuleProps> = ({ onOpenTwin }) => {
                       </>
                     ) : (
                       <div className="text-xs text-[#66756D] text-center py-4">
-                        Accept the dispatch alert above to unlock QR pickup scanning.
+                        {t.driver.acceptToUnlock}
                       </div>
                     )}
                   </div>

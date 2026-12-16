@@ -5,7 +5,9 @@ import type {
   AllocationMatch,
   AnnaSevaState,
   BatchStage,
+  Centre,
   CentreDietNeed,
+  CentreType,
   DeliveryJob,
   DeliveryStop,
   DietType,
@@ -13,11 +15,13 @@ import type {
   FoodCategory,
   GeminiPhotoAnalysis,
   Language,
+  LatLng,
   LiveSensorReading,
   StorageMethod,
   UserRole,
 } from '../types';
 import {
+  createDemoSeedPayload,
   loadPersistedState,
   resetPersistedState,
   savePersistedState,
@@ -26,6 +30,7 @@ import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import {
   buildMatchExplanation,
   computeMatchScore,
+  estimateRoadTravel,
   evaluateHardRules,
   runGreedySmartMatching,
 } from '../lib/matchingEngine';
@@ -45,6 +50,7 @@ interface AnnaSevaContextValue {
   pushToast: (toast: Omit<ToastNotice, 'id'>) => void;
   setActiveRole: (role: UserRole) => void;
   setActiveAreaId: (areaId: string) => void;
+  setActiveRestaurantId: (restaurantId: string) => void;
   setLanguage: (lang: Language) => void;
   openBatchTwin: (batchId: string) => void;
   resetDemo: () => void;
@@ -75,7 +81,13 @@ interface AnnaSevaContextValue {
     pickupWindowEnd: string;
     photoDataUrl?: string;
     geminiAnalysis?: GeminiPhotoAnalysis;
-  }) => { ok: boolean; batch?: FoodBatch; error?: string };
+  }) => {
+    ok: boolean;
+    batch?: FoodBatch;
+    driverName?: string;
+    matchesCreated?: number;
+    error?: string;
+  };
 
   // Twin actions
   updateBatchSensorMode: (
@@ -119,6 +131,7 @@ interface AnnaSevaContextValue {
   simulateDriverTimeout: (jobId: string) => void;
 
   // Hub actions
+  hubReceiveBatch: (batchId: string) => void;
   hubReviewBatch: (input: {
     batchId: string;
     measuredTempC: number;
@@ -128,11 +141,22 @@ interface AnnaSevaContextValue {
     notes: string;
   }) => void;
 
-  // Evening simulation controls
+  // Evening & Pool simulation controls
   startEveningSimulation: () => void;
   togglePauseEveningSimulation: () => void;
   setEveningSimSpeed: (speed: 1 | 2 | 5) => void;
   resetEveningSimulation: () => void;
+  advanceSimClock: (deltaMinutes: number) => void;
+  startHubPoolSimulation: () => void;
+  togglePauseHubPoolSim: () => void;
+  submitCustomPoolRequest: (input: {
+    requesterKind: 'ashram' | 'individual';
+    existingCentreId?: string;
+    customName?: string;
+    neighbourhood?: string;
+    servingsNeeded: number;
+    dietNeed: CentreDietNeed;
+  }) => { ok: boolean; matchesCreated: number; centreId: string; location?: LatLng };
 }
 
 const AnnaSevaContext = createContext<AnnaSevaContextValue | null>(null);
@@ -469,7 +493,18 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const setActiveAreaId = useCallback((areaId: string) => {
-    setState((prev) => ({ ...prev, activeAreaId: areaId }));
+    setState((prev) => {
+      const firstInArea = prev.restaurants.find((r) => r.areaId === areaId);
+      return {
+        ...prev,
+        activeAreaId: areaId,
+        activeRestaurantId: firstInArea?.id ?? prev.activeRestaurantId,
+      };
+    });
+  }, []);
+
+  const setActiveRestaurantId = useCallback((restaurantId: string) => {
+    setState((prev) => ({ ...prev, activeRestaurantId: restaurantId }));
   }, []);
 
   const setLanguage = useCallback((language: Language) => {
@@ -484,8 +519,8 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
     const fresh = resetPersistedState();
     setState(fresh);
     pushToast({
-      title: 'Demo Data Reset',
-      message: 'Basavanagudi–Jayanagar demo state restored (170 confirmed servings).',
+      title: 'Demo Reset',
+      message: 'Map and queues cleared. Click Start Demo whenever ready.',
       tone: 'info',
     });
   }, [pushToast]);
@@ -568,6 +603,69 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
     [pushToast],
   );
 
+  const applyMatchesToState = useCallback(
+    (prev: AnnaSevaState, newMatches: AllocationMatch[], refMs: number): AnnaSevaState => {
+      if (newMatches.length === 0) return prev;
+
+      const nextBatches = prev.batches.map((b) => ({ ...b }));
+      const nextRequests = prev.requests.map((r) => ({ ...r }));
+      const nextDrivers = prev.drivers.map((d) => ({ ...d }));
+      const newJobs: DeliveryJob[] = [];
+      const newLogs: ActivityLogEntry[] = [];
+
+      for (const m of newMatches) {
+        const b = nextBatches.find((item) => item.id === m.batchId);
+        const r = nextRequests.find((item) => item.id === m.requestId);
+        if (!b || !r) continue;
+
+        b.allocatedServings = Math.min(b.confirmedServings, b.allocatedServings + m.servings);
+        if (b.stage === 'Confirmed') {
+          b.stage = 'Matched';
+          b.history = [
+            ...b.history,
+            {
+              timestamp: new Date(refMs).toISOString(),
+              stage: 'Matched',
+              actor: m.isAdminOverride ? 'Admin Override' : 'Smart Matching Engine',
+              note: m.explanation,
+            },
+          ];
+        }
+
+        r.servingsAllocated = Math.min(r.servingsNeeded, r.servingsAllocated + m.servings);
+        r.status =
+          r.servingsAllocated >= r.servingsNeeded ? 'Matched' : 'Partially Matched';
+
+        const tempState: AnnaSevaState = { ...prev, drivers: nextDrivers };
+        const job = createDeliveryJobForMatch(m, tempState, Date.now());
+        if (job) {
+          newJobs.push(job);
+          const drv = nextDrivers.find((d) => d.id === job.driverId);
+          if (drv && drv.status === 'Available') drv.status = 'Alerted';
+          newLogs.push(
+            makeLog(
+              'admin',
+              m.isAdminOverride ? 'Admin Override Match Created' : 'Match & Driver Alert Created',
+              `${m.explanation} Dispatched to ${job.driverName} (${job.driverPartnerType}).`,
+              m.batchId,
+            ),
+          );
+        }
+      }
+
+      return {
+        ...prev,
+        batches: nextBatches,
+        requests: nextRequests,
+        drivers: nextDrivers,
+        matches: [...newMatches, ...prev.matches],
+        deliveries: [...newJobs, ...prev.deliveries],
+        logs: [...newLogs, ...prev.logs].slice(0, 120),
+      };
+    },
+    [createDeliveryJobForMatch],
+  );
+
   const confirmClosingBatch = useCallback(
     (input: {
       existingBatchId?: string;
@@ -642,57 +740,198 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
+      const snap = stateRef.current;
+      const snapRest = snap.restaurants.find((r) => r.id === input.restaurantId);
+      const actor = snapRest?.name ?? 'Restaurant';
+      const existingSnap = input.existingBatchId
+        ? snap.batches.find((b) => b.id === input.existingBatchId)
+        : undefined;
+
+      const finalBatch: FoodBatch = {
+        ...draftBatch,
+        id: existingSnap ? existingSnap.id : `B-${101 + snap.batches.length}`,
+        restaurantName: actor,
+        history: [
+          ...(existingSnap?.history ?? []),
+          {
+            timestamp: new Date(refMs).toISOString(),
+            stage: 'Confirmed',
+            actor,
+            note: `Confirmed ${input.confirmedServings} servings · ${check.status} (${check.safeTimeLeftMinutes} min safe window left).`,
+          },
+        ],
+      };
+
+      const withBatchSnap: AnnaSevaState = {
+        ...snap,
+        selectedTwinBatchId: finalBatch.id,
+        batches: existingSnap
+          ? snap.batches.map((b) => (b.id === existingSnap.id ? finalBatch : b))
+          : [finalBatch, ...snap.batches],
+      };
+
+      // Immediately match against open community/centre requests OR alert a driver for Hub Pool pickup
+      const immediateMatches = runGreedySmartMatching({
+        batches: withBatchSnap.batches,
+        requests: withBatchSnap.requests,
+        restaurants: withBatchSnap.restaurants,
+        centres: withBatchSnap.centres,
+        hubs: withBatchSnap.hubs,
+        referenceTimeMs: refMs,
+      }).filter((m) => m.batchId === finalBatch.id || m.servings > 0);
+
+      const areaHub =
+        snap.hubs.find((h) => h.areaId === finalBatch.areaId) ?? snap.hubs[0];
+      const areaDrivers = snap.drivers.filter(
+        (d) => d.areaId === finalBatch.areaId || snap.drivers.length > 0,
+      );
+      const fallbackDriver =
+        areaDrivers.find((d) => d.status === 'Available') ?? areaDrivers[0];
+
+      let notifiedDriverName = fallbackDriver?.name ?? 'Delivery Partner';
+      let matchesCreated = 0;
+
+      if (immediateMatches.length > 0) {
+        matchesCreated = immediateMatches.length;
+        const afterMatches = applyMatchesToState(withBatchSnap, immediateMatches, refMs);
+        const createdJob = afterMatches.deliveries.find(
+          (j) => j.batchId === finalBatch.id,
+        );
+        if (createdJob) {
+          notifiedDriverName = createdJob.driverName;
+        }
+      }
+
       setState((prev) => {
         const rest = prev.restaurants.find((r) => r.id === input.restaurantId);
-        const actor = rest?.name ?? 'Restaurant';
+        const restName = rest?.name ?? actor;
         const existing = input.existingBatchId
           ? prev.batches.find((b) => b.id === input.existingBatchId)
           : undefined;
 
-        const finalBatch: FoodBatch = {
-          ...draftBatch,
-          id: existing ? existing.id : `B-${101 + prev.batches.length}`,
-          restaurantName: actor,
+        const batchForState: FoodBatch = {
+          ...finalBatch,
+          id: existing ? existing.id : finalBatch.id,
+          restaurantName: restName,
           history: [
             ...(existing?.history ?? []),
             {
               timestamp: new Date(refMs).toISOString(),
               stage: 'Confirmed',
-              actor,
+              actor: restName,
               note: `Confirmed ${input.confirmedServings} servings · ${check.status} (${check.safeTimeLeftMinutes} min safe window left).`,
             },
           ],
         };
 
         const nextBatches = existing
-          ? prev.batches.map((b) => (b.id === existing.id ? finalBatch : b))
-          : [finalBatch, ...prev.batches];
+          ? prev.batches.map((b) => (b.id === existing.id ? batchForState : b))
+          : [batchForState, ...prev.batches];
 
-        return {
+        const baseState: AnnaSevaState = {
           ...prev,
-          selectedTwinBatchId: finalBatch.id,
+          selectedTwinBatchId: batchForState.id,
           batches: nextBatches,
           logs: [
             makeLog(
               'restaurant',
-              'Batch Confirmed',
-              `${actor} confirmed ${finalBatch.id} (${finalBatch.confirmedServings} ${finalBatch.diet} servings · ${check.safeTimeLeftMinutes}m safe left).`,
-              finalBatch.id,
+              'Batch Confirmed in Area Pool',
+              `${restName} uploaded ${batchForState.id} (${batchForState.confirmedServings} ${batchForState.diet} servings · ${check.safeTimeLeftMinutes}m safe left).`,
+              batchForState.id,
             ),
             ...prev.logs,
+          ],
+        };
+
+        if (immediateMatches.length > 0) {
+          return applyMatchesToState(baseState, immediateMatches, refMs);
+        }
+
+        // No open centre request matched yet -> send Hub Pool pickup alert directly to an available delivery partner
+        if (!rest || !areaHub || !fallbackDriver) {
+          return baseState;
+        }
+
+        const nowRealMs = Date.now();
+        const travel = estimateRoadTravel(rest.location, areaHub.location);
+        const pickupJob: DeliveryJob = {
+          id: `JOB-${nowRealMs.toString().slice(-4)}-${Math.floor(Math.random() * 90 + 10)}`,
+          matchId: `POOL-${batchForState.id}`,
+          batchId: batchForState.id,
+          requestId: 'HUB-POOL',
+          restaurantId: rest.id,
+          restaurantName: rest.name,
+          centreId: areaHub.id,
+          centreName: areaHub.name,
+          servings: batchForState.confirmedServings,
+          routeMode: 'via-hub',
+          leg: 1,
+          driverId: fallbackDriver.id,
+          driverName: fallbackDriver.name,
+          driverPartnerType: fallbackDriver.partnerType,
+          declinedDriverIds: [],
+          status: 'Awaiting Driver',
+          alertedAtMs: nowRealMs,
+          responseDeadlineMs: nowRealMs + 180000,
+          estimatedDistanceKm: travel.distanceKm,
+          estimatedMinutes: travel.minutes,
+          progress: 0,
+          stops: [
+            {
+              id: `ST-${batchForState.id}-1`,
+              kind: 'pickup-restaurant',
+              label: `Pickup · ${rest.name}`,
+              location: rest.location,
+              batchId: batchForState.id,
+              targetId: rest.id,
+              completed: false,
+              qrScanned: false,
+            },
+            {
+              id: `ST-${batchForState.id}-2`,
+              kind: 'dropoff-hub',
+              label: `Pool Intake · ${areaHub.name}`,
+              location: areaHub.location,
+              batchId: batchForState.id,
+              targetId: areaHub.id,
+              completed: false,
+              qrScanned: false,
+            },
+          ],
+        };
+
+        return {
+          ...baseState,
+          drivers: baseState.drivers.map((d) =>
+            d.id === fallbackDriver.id ? { ...d, status: 'Alerted' } : d,
+          ),
+          deliveries: [pickupJob, ...baseState.deliveries],
+          logs: [
+            makeLog(
+              'driver',
+              'Pool & Driver Pickup Alert Sent',
+              `Message sent to ${fallbackDriver.name} (${fallbackDriver.partnerType}): pick up ${batchForState.confirmedServings} servings (${batchForState.id}) from ${rest.name} to ${areaHub.name}.`,
+              batchForState.id,
+            ),
+            ...baseState.logs,
           ],
         };
       });
 
       pushToast({
-        title: `Batch ${draftBatch.id} Live in Pool`,
-        message: `${input.confirmedServings} servings confirmed and visible on Map & Centre dashboards.`,
+        title: `Batch ${finalBatch.id} Live in Area Pool`,
+        message: `${input.confirmedServings} servings added to Pool · Pickup message sent to ${notifiedDriverName}.`,
         tone: 'success',
       });
 
-      return { ok: true, batch: draftBatch };
+      return {
+        ok: true,
+        batch: finalBatch,
+        driverName: notifiedDriverName,
+        matchesCreated,
+      };
     },
-    [pushToast],
+    [applyMatchesToState, pushToast],
   );
 
   const updateBatchSensorMode = useCallback(
@@ -765,69 +1004,6 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       ),
     }));
   }, []);
-
-  const applyMatchesToState = useCallback(
-    (prev: AnnaSevaState, newMatches: AllocationMatch[], refMs: number): AnnaSevaState => {
-      if (newMatches.length === 0) return prev;
-
-      const nextBatches = prev.batches.map((b) => ({ ...b }));
-      const nextRequests = prev.requests.map((r) => ({ ...r }));
-      const nextDrivers = prev.drivers.map((d) => ({ ...d }));
-      const newJobs: DeliveryJob[] = [];
-      const newLogs: ActivityLogEntry[] = [];
-
-      for (const m of newMatches) {
-        const b = nextBatches.find((item) => item.id === m.batchId);
-        const r = nextRequests.find((item) => item.id === m.requestId);
-        if (!b || !r) continue;
-
-        b.allocatedServings = Math.min(b.confirmedServings, b.allocatedServings + m.servings);
-        if (b.stage === 'Confirmed') {
-          b.stage = 'Matched';
-          b.history = [
-            ...b.history,
-            {
-              timestamp: new Date(refMs).toISOString(),
-              stage: 'Matched',
-              actor: m.isAdminOverride ? 'Admin Override' : 'Smart Matching Engine',
-              note: m.explanation,
-            },
-          ];
-        }
-
-        r.servingsAllocated = Math.min(r.servingsNeeded, r.servingsAllocated + m.servings);
-        r.status =
-          r.servingsAllocated >= r.servingsNeeded ? 'Matched' : 'Partially Matched';
-
-        const tempState: AnnaSevaState = { ...prev, drivers: nextDrivers };
-        const job = createDeliveryJobForMatch(m, tempState, Date.now());
-        if (job) {
-          newJobs.push(job);
-          const drv = nextDrivers.find((d) => d.id === job.driverId);
-          if (drv && drv.status === 'Available') drv.status = 'Alerted';
-          newLogs.push(
-            makeLog(
-              'admin',
-              m.isAdminOverride ? 'Admin Override Match Created' : 'Match & Driver Alert Created',
-              `${m.explanation} Dispatched to ${job.driverName} (${job.driverPartnerType}).`,
-              m.batchId,
-            ),
-          );
-        }
-      }
-
-      return {
-        ...prev,
-        batches: nextBatches,
-        requests: nextRequests,
-        drivers: nextDrivers,
-        matches: [...newMatches, ...prev.matches],
-        deliveries: [...newJobs, ...prev.deliveries],
-        logs: [...newLogs, ...prev.logs].slice(0, 120),
-      };
-    },
-    [createDeliveryJobForMatch],
-  );
 
   const runAutoMatching = useCallback(() => {
     let createdCount = 0;
@@ -1186,10 +1362,19 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
           nextBatchStage = job.routeMode === 'direct' ? 'Out for delivery' : 'Picked up';
           nextProgress = 0.45;
         } else if (stop.kind === 'dropoff-hub') {
-          nextJobStatus = 'At Hub';
+          const hasCentreStop = updatedStops.some((s) => s.kind === 'dropoff-centre');
           nextBatchStage = 'At hub';
-          nextLeg = 2;
-          nextProgress = 0.6;
+          if (hasCentreStop) {
+            nextJobStatus = 'At Hub';
+            nextLeg = 2;
+            nextProgress = 0.6;
+          } else {
+            nextJobStatus = 'Delivered';
+            nextProgress = 1;
+            deliveredAt = new Date(refMs).toISOString();
+            const startMs = job.startedAt ? new Date(job.startedAt).getTime() : refMs - 14 * 60000;
+            actualDurationMinutes = Math.max(6, Math.round((refMs - startMs) / 60000));
+          }
         } else if (stop.kind === 'dropoff-centre') {
           nextJobStatus = 'Delivered';
           nextBatchStage = 'Delivered';
@@ -1281,6 +1466,107 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
     [pushToast],
   );
 
+  const hubReceiveBatch = useCallback(
+    (batchId: string) => {
+      const refMs = Date.now() + stateRef.current.simClockOffsetMinutes * 60000;
+      let batchTitle = batchId;
+
+      setState((prev) => {
+        const batch = prev.batches.find((b) => b.id === batchId);
+        if (!batch || batch.stage === 'At hub' || batch.stage === 'Expired' || batch.stage === 'Delivered') {
+          return prev;
+        }
+        const hub = prev.hubs.find((h) => h.areaId === batch.areaId) ?? prev.hubs[0];
+        batchTitle = `${batch.id} (${batch.restaurantName})`;
+
+        const freedDriverIds = new Set<string>();
+        const nextDeliveries = prev.deliveries.map((job) => {
+          if (job.batchId !== batchId || job.status === 'Cancelled' || job.status === 'Delivered') {
+            return job;
+          }
+          const hasCentreStop = job.stops.some((s) => s.kind === 'dropoff-centre');
+          const updatedStops = job.stops.map((s) =>
+            s.kind === 'pickup-restaurant' || s.kind === 'dropoff-hub'
+              ? {
+                  ...s,
+                  completed: true,
+                  qrScanned: true,
+                  completedAt: s.completedAt ?? new Date(refMs).toISOString(),
+                }
+              : s,
+          );
+
+          if (!hasCentreStop) {
+            freedDriverIds.add(job.driverId);
+            return {
+              ...job,
+              status: 'Delivered' as const,
+              progress: 1,
+              deliveredAt: new Date(refMs).toISOString(),
+              stops: updatedStops,
+            };
+          }
+
+          freedDriverIds.add(job.driverId);
+          return {
+            ...job,
+            status: 'At Hub' as const,
+            leg: 2 as const,
+            progress: 0.6,
+            stops: updatedStops,
+          };
+        });
+
+        return {
+          ...prev,
+          batches: prev.batches.map((b) =>
+            b.id === batchId
+              ? {
+                  ...b,
+                  stage: 'At hub',
+                  history: [
+                    ...b.history,
+                    {
+                      timestamp: new Date(refMs).toISOString(),
+                      stage: 'At hub',
+                      actor: hub?.name ?? 'Zone Hub',
+                      note: `Logged intake at ${hub?.name ?? 'Zone Hub'} — queued for safety recheck.`,
+                    },
+                  ],
+                }
+              : b,
+          ),
+          deliveries: nextDeliveries,
+          drivers: prev.drivers.map((d) =>
+            freedDriverIds.has(d.id)
+              ? {
+                  ...d,
+                  location: hub?.location ?? d.location,
+                  status: 'Available',
+                }
+              : d,
+          ),
+          logs: [
+            makeLog(
+              'hub',
+              'Batch Received at Hub',
+              `${batch.id} (${batch.confirmedServings} servings from ${batch.restaurantName}) checked into ${hub?.name ?? 'Zone Hub'}.`,
+              batch.id,
+            ),
+            ...prev.logs,
+          ],
+        };
+      });
+
+      pushToast({
+        title: `Checked In at Hub · ${batchId}`,
+        message: `${batchTitle} is now in the At-Hub Safety Recheck queue.`,
+        tone: 'success',
+      });
+    },
+    [pushToast],
+  );
+
   const hubReviewBatch = useCallback(
     (input: {
       batchId: string;
@@ -1291,10 +1577,18 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       notes: string;
     }) => {
       const refMs = Date.now() + stateRef.current.simClockOffsetMinutes * 60000;
+      const snap = stateRef.current;
+      const hasMatchedCentreJob = snap.deliveries.some(
+        (j) =>
+          j.batchId === input.batchId &&
+          j.status === 'At Hub' &&
+          j.stops.some((s) => s.kind === 'dropoff-centre'),
+      );
 
       setState((prev) => {
         const batch = prev.batches.find((b) => b.id === input.batchId);
         if (!batch) return prev;
+        const hub = prev.hubs.find((h) => h.areaId === batch.areaId) ?? prev.hubs[0];
         const spoilage = evaluateBatchSpoilage(batch, refMs);
         const forceReject =
           input.decision === 'rejected' ||
@@ -1302,14 +1596,25 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
           !input.visualOk ||
           !input.packagingOk;
 
-        const nextStage: BatchStage = forceReject ? 'Expired' : 'Out for delivery';
+        const hasLeg2CentreJob = prev.deliveries.some(
+          (j) =>
+            j.batchId === input.batchId &&
+            j.status === 'At Hub' &&
+            j.stops.some((s) => s.kind === 'dropoff-centre'),
+        );
+
+        const nextStage: BatchStage = forceReject
+          ? 'Expired'
+          : hasLeg2CentreJob
+            ? 'Out for delivery'
+            : 'At hub';
 
         const nextDeliveries = prev.deliveries.map((job) => {
           if (job.batchId !== input.batchId) return job;
           if (forceReject) {
             return { ...job, status: 'Cancelled' as const };
           }
-          if (job.status === 'At Hub') {
+          if (job.status === 'At Hub' && job.stops.some((s) => s.kind === 'dropoff-centre')) {
             return {
               ...job,
               status: 'Out for Delivery' as const,
@@ -1344,10 +1649,12 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
                     {
                       timestamp: new Date(refMs).toISOString(),
                       stage: nextStage,
-                      actor: 'Basavanagudi Hub',
+                      actor: hub?.name ?? 'Zone Hub',
                       note: forceReject
                         ? `Rejected at Hub safety recheck (${input.measuredTempC}°C): ${input.notes || 'Failed visual/safety check'}.`
-                        : `Passed Hub recheck (${input.measuredTempC}°C). Dispatched on Leg 2.`,
+                        : hasLeg2CentreJob
+                          ? `Passed Hub recheck (${input.measuredTempC}°C). Dispatched on Leg 2.`
+                          : `Passed Hub recheck (${input.measuredTempC}°C). Verified and ready in Hub Pool.`,
                     },
                   ],
                 }
@@ -1365,7 +1672,7 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
                   id: `ALM-HUB-${Date.now()}`,
                   batchId: input.batchId,
                   title: `Hub Rejected Batch ${input.batchId}`,
-                  message: `Marked Expired at Basavanagudi Hub (${input.measuredTempC}°C). ${input.notes}`,
+                  message: `Marked Expired at ${hub?.name ?? 'Zone Hub'} (${input.measuredTempC}°C). ${input.notes}`,
                   severity: 'critical',
                   timestamp: new Date(refMs).toISOString(),
                   acknowledged: false,
@@ -1376,10 +1683,16 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
           logs: [
             makeLog(
               'hub',
-              forceReject ? 'Hub Rejected Batch' : 'Hub Dispatched Leg 2',
+              forceReject
+                ? 'Hub Rejected Batch'
+                : hasLeg2CentreJob
+                  ? 'Hub Dispatched Leg 2'
+                  : 'Hub Verified & Pooled',
               forceReject
                 ? `Batch ${input.batchId} rejected at Hub (${input.measuredTempC}°C) and marked Expired.`
-                : `Batch ${input.batchId} cleared Hub recheck (${input.measuredTempC}°C) and dispatched to centre.`,
+                : hasLeg2CentreJob
+                  ? `Batch ${input.batchId} cleared Hub recheck (${input.measuredTempC}°C) and dispatched to centre.`
+                  : `Batch ${input.batchId} cleared Hub recheck (${input.measuredTempC}°C) and is verified in the Hub Pool.`,
               input.batchId,
             ),
             ...prev.logs,
@@ -1391,11 +1704,15 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
         title:
           input.decision === 'rejected'
             ? `Batch ${input.batchId} Rejected`
-            : `Leg 2 Dispatched · ${input.batchId}`,
+            : hasMatchedCentreJob
+              ? `Leg 2 Dispatched · ${input.batchId}`
+              : `Approved in Hub Pool · ${input.batchId}`,
         message:
           input.decision === 'rejected'
             ? 'Marked Expired and logged to Admin.'
-            : 'Driver en route from Hub to Centre.',
+            : hasMatchedCentreJob
+              ? 'Driver en route from Hub to Centre.'
+              : 'Safety verified and ready for centre or individual requests.',
         tone: input.decision === 'rejected' ? 'danger' : 'success',
       });
     },
@@ -1649,18 +1966,41 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
   ]);
 
   const startEveningSimulation = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      activeAreaId: 'basavanagudi-jayanagar',
-      eveningSim: {
-        ...prev.eveningSim,
-        running: true,
-        paused: false,
-        stepIndex: prev.eveningSim.stepIndex >= 7 ? 0 : prev.eveningSim.stepIndex,
-        clockLabel: '7:30 PM',
-        narrative: 'Starting Basavanagudi–Jayanagar evening rescue story...',
-      },
-    }));
+    setState((prev) => {
+      const seed = !prev.demoStarted ? createDemoSeedPayload(Date.now()) : null;
+      const existingBatchIds = new Set(prev.batches.map((b) => b.id));
+      const existingReqIds = new Set(prev.requests.map((r) => r.id));
+      const existingMatchIds = new Set(prev.matches.map((m) => m.id));
+      const existingJobIds = new Set(prev.deliveries.map((j) => j.id));
+
+      return {
+        ...prev,
+        demoStarted: true,
+        activeAreaId: 'basavanagudi-jayanagar',
+        selectedTwinBatchId: prev.selectedTwinBatchId ?? seed?.selectedTwinBatchId ?? null,
+        batches: seed
+          ? [...prev.batches, ...seed.batches.filter((b) => !existingBatchIds.has(b.id))]
+          : prev.batches,
+        requests: seed
+          ? [...prev.requests, ...seed.requests.filter((r) => !existingReqIds.has(r.id))]
+          : prev.requests,
+        matches: seed
+          ? [...prev.matches, ...seed.matches.filter((m) => !existingMatchIds.has(m.id))]
+          : prev.matches,
+        deliveries: seed
+          ? [...prev.deliveries, ...seed.deliveries.filter((d) => !existingJobIds.has(d.id))]
+          : prev.deliveries,
+        logs: seed ? [...seed.logs, ...prev.logs].slice(0, 120) : prev.logs,
+        eveningSim: {
+          ...prev.eveningSim,
+          running: true,
+          paused: false,
+          stepIndex: prev.eveningSim.stepIndex >= 7 ? 0 : prev.eveningSim.stepIndex,
+          clockLabel: '7:30 PM',
+          narrative: 'Demo started · Streaming Basavanagudi–Jayanagar surplus & rescue...',
+        },
+      };
+    });
   }, []);
 
   const togglePauseEveningSimulation = useCallback(() => {
@@ -1687,6 +2027,302 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
     resetDemo();
   }, [resetDemo]);
 
+  const advanceSimClock = useCallback((deltaMinutes: number) => {
+    setState((prev) => ({
+      ...prev,
+      simClockOffsetMinutes: Math.max(0, prev.simClockOffsetMinutes + deltaMinutes),
+    }));
+  }, []);
+
+  // Hub Pool Wave Simulation: 7 Restaurants donate 50-80 meals each -> 455 total meals at Hub
+  useEffect(() => {
+    const sim = state.hubPoolSim;
+    if (!sim?.running || sim.paused) return;
+
+    const waveSpec: Array<{ servings: number; dish: string; diet: DietType; category: FoodCategory }> = [
+      { servings: 65, dish: 'Steamed Rice, Toor Dal Sambar & Beans Palya', diet: 'veg', category: 'South Indian Thali (Rice, Dal, Sabzi, Roti)' },
+      { servings: 75, dish: 'Jeera Rice, Dal Fry & Mixed Veg Curry', diet: 'veg', category: 'South Indian Thali (Rice, Dal, Sabzi, Roti)' },
+      { servings: 80, dish: 'Karnataka Veg Thali, Bisibele Bath & Chapati', diet: 'veg', category: 'Rice & Sambar' },
+      { servings: 55, dish: 'Curd Rice, Vegetable Pulav & Kosambari', diet: 'veg', category: 'Biryani / Pulav' },
+      { servings: 60, dish: 'Malnad Veg Curry, Steamed Rice & Roti', diet: 'veg', category: 'South Indian Thali (Rice, Dal, Sabzi, Roti)' },
+      { servings: 70, dish: 'Ragi Mudde, Sambar, Rice & Veg Palya', diet: 'veg', category: 'Rice & Sambar' },
+      { servings: 50, dish: 'Udupi Veg Meals, Rasam & Sabzi', diet: 'veg', category: 'South Indian Thali (Rice, Dal, Sabzi, Roti)' },
+    ];
+
+    const intervalMs = Math.max(420, Math.round(900 / state.eveningSim.speed));
+    const handle = window.setInterval(() => {
+      const curr = stateRef.current;
+      const curSim = curr.hubPoolSim;
+      if (!curSim?.running || curSim.paused) return;
+
+      const idx = curSim.step;
+      if (idx >= waveSpec.length) return;
+
+      const spec = waveSpec[idx];
+      const areaRests = curr.restaurants.filter((r) => r.areaId === curr.activeAreaId);
+      const rest = areaRests[idx % Math.max(1, areaRests.length)] ?? curr.restaurants[0];
+      const refMs = Date.now() + curr.simClockOffsetMinutes * 60000;
+      const nextStep = idx + 1;
+      const newTotal = curSim.pooledMeals + spec.servings;
+      const done = nextStep >= waveSpec.length;
+
+      const batchId = `HP-${idx + 1}0${Math.floor(Math.random() * 9 + 1)}`;
+      const newBatch: FoodBatch = {
+        id: batchId,
+        areaId: curr.activeAreaId,
+        restaurantId: rest.id,
+        restaurantName: rest.name,
+        dishSummary: spec.dish,
+        dishes: spec.dish.split(',').map((s) => s.trim()),
+        foodCategory: spec.category,
+        diet: spec.diet,
+        allergens: [],
+        expectedServings: spec.servings,
+        confirmedServings: spec.servings,
+        allocatedServings: 0,
+        stage: 'Confirmed',
+        cookedAt: new Date(refMs - (25 + idx * 4) * 60000).toISOString(),
+        startTempC: 83,
+        roomTempC: 27,
+        humidity: 58,
+        storageMethod: 'insulated-hotbox',
+        covered: true,
+        reheatEvents: [],
+        pickupWindowStart: '21:00',
+        pickupWindowEnd: rest.closingTime,
+        sensorMode: 'simulated',
+        history: [
+          {
+            timestamp: new Date(refMs).toISOString(),
+            stage: 'Confirmed',
+            actor: rest.name,
+            note: `Donated ${spec.servings} meals into Hub Pool (${newTotal} total meals pooled).`,
+          },
+        ],
+        createdAt: new Date(refMs).toISOString(),
+        isDemoData: false,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        batches: [newBatch, ...prev.batches],
+        hubPoolSim: {
+          running: !done,
+          paused: false,
+          completed: done,
+          step: nextStep,
+          totalSteps: waveSpec.length,
+          pooledMeals: newTotal,
+          targetMeals: 455,
+          statusLabel: done
+            ? `Hub Pool ready: ${newTotal} meals from ${waveSpec.length} restaurants — Ashrams & Individuals can request now.`
+            : `${rest.name} donated +${spec.servings} meals to Hub (${newTotal} / 455)...`,
+        },
+        eveningSim: {
+          ...prev.eveningSim,
+          clockLabel: `8:${String(10 + idx * 5).padStart(2, '0')} PM`,
+          narrative: done
+            ? `Pool Wave Complete · ${newTotal} meals live on Hub Dashboard. Ready for Ashram & Individual requests.`
+            : `Hub Pool Wave ${nextStep}/7 · ${rest.name} donated +${spec.servings} meals → ${newTotal} total at Hub`,
+        },
+        logs: [
+          makeLog(
+            'restaurant',
+            'Hub Pool Donation',
+            `${rest.name} donated ${spec.servings} meals to Area Hub Pool (Total: ${newTotal} meals).`,
+            batchId,
+          ),
+          ...prev.logs,
+        ].slice(0, 120),
+      }));
+
+      if (done) {
+        pushToast({
+          title: `Hub Pool Ready · ${newTotal} Meals`,
+          message: '7 restaurants pooled 50–80 meals each. Ashrams & Individuals can now request food!',
+          tone: 'success',
+        });
+      }
+    }, intervalMs);
+
+    return () => window.clearInterval(handle);
+  }, [state.hubPoolSim?.running, state.hubPoolSim?.paused, state.eveningSim.speed, pushToast]);
+
+  const startHubPoolSimulation = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      demoStarted: true,
+      simClockOffsetMinutes: 0,
+      batches: prev.batches.filter((b) => b.areaId !== prev.activeAreaId),
+      requests: prev.requests.filter((r) => r.areaId !== prev.activeAreaId),
+      matches: prev.matches.filter((m) => {
+        const rest = prev.restaurants.find((r) => r.id === m.restaurantId);
+        return rest?.areaId !== prev.activeAreaId;
+      }),
+      deliveries: prev.deliveries.filter((j) => {
+        const rest = prev.restaurants.find((r) => r.id === j.restaurantId);
+        return rest?.areaId !== prev.activeAreaId;
+      }),
+      drivers: prev.drivers.map((d) =>
+        d.areaId === prev.activeAreaId ? { ...d, status: 'Available' } : d,
+      ),
+      hubPoolSim: {
+        running: true,
+        paused: false,
+        completed: false,
+        step: 0,
+        totalSteps: 7,
+        pooledMeals: 0,
+        targetMeals: 455,
+        statusLabel: 'Starting 7-restaurant donation wave (50–80 meals each) to Hub...',
+      },
+      eveningSim: {
+        ...prev.eveningSim,
+        running: false,
+        paused: false,
+        stepIndex: 0,
+        clockLabel: '8:05 PM',
+        narrative: 'Simulating 7 restaurants donating 50–80 meals each into the Hub Pool...',
+      },
+    }));
+  }, []);
+
+  const togglePauseHubPoolSim = useCallback(() => {
+    setState((prev) => {
+      if (!prev.hubPoolSim) return prev;
+      return {
+        ...prev,
+        hubPoolSim: {
+          ...prev.hubPoolSim,
+          paused: !prev.hubPoolSim.paused,
+        },
+      };
+    });
+  }, []);
+
+  const submitCustomPoolRequest = useCallback(
+    (input: {
+      requesterKind: 'ashram' | 'individual';
+      existingCentreId?: string;
+      customName?: string;
+      neighbourhood?: string;
+      servingsNeeded: number;
+      dietNeed: CentreDietNeed;
+    }) => {
+      const prev = stateRef.current;
+      const refMs = Date.now() + prev.simClockOffsetMinutes * 60000;
+      let nextCentres = prev.centres;
+      let centre = prev.centres.find((c) => c.id === input.existingCentreId);
+
+      if (!centre) {
+        const areaHub =
+          prev.hubs.find((h) => h.areaId === prev.activeAreaId) ?? prev.hubs[0];
+        const existingCustomCount = prev.centres.filter(
+          (c) => c.id.startsWith('IND-') || c.id.startsWith('ASH-'),
+        ).length;
+        const angle = (existingCustomCount * 137.5 * Math.PI) / 180;
+        const dist = 0.0085 + (existingCustomCount % 3) * 0.0045;
+        const newId = `${input.requesterKind === 'individual' ? 'IND' : 'ASH'}-${Date.now().toString().slice(-4)}`;
+        const cType: CentreType =
+          input.requesterKind === 'individual' ? 'individual' : 'vriddhashram';
+        const createdName =
+          input.customName?.trim() ||
+          (input.requesterKind === 'individual'
+            ? `Community Member #${existingCustomCount + 1}`
+            : `Seva Ashram #${existingCustomCount + 1}`);
+
+        centre = {
+          id: newId,
+          areaId: prev.activeAreaId,
+          name: createdName,
+          type: cType,
+          neighbourhood: input.neighbourhood?.trim() || areaHub.neighbourhood,
+          location: {
+            lat: Number((areaHub.location.lat + Math.cos(angle) * dist).toFixed(5)),
+            lng: Number((areaHub.location.lng + Math.sin(angle) * dist * 1.15).toFixed(5)),
+          },
+          capacity: Math.max(input.servingsNeeded, 10),
+          isOpen: true,
+          openUntil: '23:00',
+          hasPhoneUser: true,
+          dietPreference: input.dietNeed,
+          excludedAllergens: [],
+          contactName: createdName,
+        };
+        nextCentres = [...prev.centres, centre];
+      }
+
+      const targetCentreId = centre.id;
+      const targetLocation = centre.location;
+      const reqId = `REQ-${String(prev.requests.length + 1).padStart(2, '0')}`;
+      const newReq = {
+        id: reqId,
+        areaId: centre.areaId,
+        centreId: centre.id,
+        centreName: centre.name,
+        centreType: centre.type,
+        requestedBy:
+          input.requesterKind === 'individual'
+            ? `${centre.name} (Individual)`
+            : centre.contactName,
+        isVolunteerAssisted: false,
+        servingsNeeded: Math.max(1, input.servingsNeeded),
+        servingsAllocated: 0,
+        servingsReceived: 0,
+        dietNeed: input.dietNeed,
+        allergies: [],
+        neededByMinutes: 45,
+        neededByLabel: 'ASAP from Hub',
+        urgency: 'high' as const,
+        status: 'Open' as const,
+        createdAt: new Date(refMs).toISOString(),
+      };
+
+      const withReq: AnnaSevaState = {
+        ...prev,
+        centres: nextCentres,
+        requests: [newReq, ...prev.requests],
+        logs: [
+          makeLog(
+            'centre',
+            input.requesterKind === 'individual'
+              ? 'Individual Food Request'
+              : 'Ashram Food Request',
+            `${centre.name} requested ${input.servingsNeeded} ${input.dietNeed} meals from Hub Pool.`,
+          ),
+          ...prev.logs,
+        ],
+      };
+
+      const matches = runGreedySmartMatching({
+        batches: withReq.batches,
+        requests: withReq.requests,
+        restaurants: withReq.restaurants,
+        centres: withReq.centres,
+        hubs: withReq.hubs,
+        referenceTimeMs: refMs,
+      });
+      const matchesCreated = matches.length;
+      const nextState = applyMatchesToState(withReq, matches, refMs);
+      setState(nextState);
+
+      pushToast({
+        title:
+          matchesCreated > 0
+            ? `Dispatched ${input.servingsNeeded} Meals from Hub`
+            : 'Request Logged in Queue',
+        message:
+          matchesCreated > 0
+            ? 'Allocated from live Hub Pool and plotted outflow on the map.'
+            : 'Waiting for available meals matching diet preference.',
+        tone: matchesCreated > 0 ? 'success' : 'info',
+      });
+
+      return { ok: true, matchesCreated, centreId: targetCentreId, location: targetLocation };
+    },
+    [applyMatchesToState, pushToast],
+  );
+
   const value = useMemo<AnnaSevaContextValue>(
     () => ({
       state,
@@ -1696,6 +2332,7 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       pushToast,
       setActiveRole,
       setActiveAreaId,
+      setActiveRestaurantId,
       setLanguage,
       openBatchTwin,
       resetDemo,
@@ -1712,11 +2349,16 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       driverDeclineJob,
       driverScanQrAndAdvance,
       simulateDriverTimeout,
+      hubReceiveBatch,
       hubReviewBatch,
       startEveningSimulation,
       togglePauseEveningSimulation,
       setEveningSimSpeed,
       resetEveningSimulation,
+      advanceSimClock,
+      startHubPoolSimulation,
+      togglePauseHubPoolSim,
+      submitCustomPoolRequest,
     }),
     [
       state,
@@ -1726,6 +2368,7 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       pushToast,
       setActiveRole,
       setActiveAreaId,
+      setActiveRestaurantId,
       setLanguage,
       openBatchTwin,
       resetDemo,
@@ -1742,11 +2385,16 @@ export const AnnaSevaProvider: React.FC<{ children: React.ReactNode }> = ({
       driverDeclineJob,
       driverScanQrAndAdvance,
       simulateDriverTimeout,
+      hubReceiveBatch,
       hubReviewBatch,
       startEveningSimulation,
       togglePauseEveningSimulation,
       setEveningSimSpeed,
       resetEveningSimulation,
+      advanceSimClock,
+      startHubPoolSimulation,
+      togglePauseHubPoolSim,
+      submitCustomPoolRequest,
     ],
   );
 

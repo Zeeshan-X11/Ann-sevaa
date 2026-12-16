@@ -19,10 +19,17 @@ import type {
   StorageMethod,
 } from '../types';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
-import { TRANSLATIONS } from '../i18n/translations';
+import {
+  TRANSLATIONS,
+  localizeAllergen,
+  localizeDiet,
+  localizeFoodCategory,
+  localizeStage,
+} from '../i18n/translations';
 import { computeSpoilage, evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import { StatusIndicator } from './StatusIndicator';
 import { QrCodeBox } from './QrCodeBox';
+import { ThaliTwinVignette } from './Illustrations';
 
 interface RestaurantModuleProps {
   onOpenTwin: (batchId: string) => void;
@@ -58,6 +65,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
   const {
     state,
     referenceTimeMs,
+    setActiveRestaurantId,
     addExpectedSurplus,
     confirmClosingBatch,
     openBatchTwin,
@@ -69,24 +77,23 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
     [state.restaurants, state.activeAreaId],
   );
 
-  const [selectedRestId, setSelectedRestId] = useState<string>(
-    areaRestaurants[0]?.id ?? 'R-01',
-  );
   const activeRest =
-    areaRestaurants.find((r) => r.id === selectedRestId) ?? areaRestaurants[0];
+    areaRestaurants.find((r) => r.id === state.activeRestaurantId) ?? areaRestaurants[0];
 
   const [activeStep, setActiveStep] = useState<'stepA' | 'stepB'>('stepB');
-  const [batchScope, setBatchScope] = useState<'all-area' | 'this-kitchen'>('all-area');
 
   // Step A state (2-3 hrs before closing)
-  const [stepADish, setStepADish] = useState<string>('Steamed Rice, Sambar, Beans Palya & Roti');
+  const [stepADish, setStepADish] = useState<string>(
+    'Steamed Rice, Sambar, Beans Palya & Roti',
+  );
   const [stepADiet, setStepADiet] = useState<DietType>('veg');
-  const [stepAServings, setStepAServings] = useState<number>(35);
+  const [stepAServings, setStepAServings] = useState<string>('35');
   const [stepACategory, setStepACategory] = useState<FoodCategory>(
     'South Indian Thali (Rice, Dal, Sabzi, Roti)',
   );
 
   // Step B state (At closing confirmation + Gemini photo analysis)
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [upgradeExpectedId, setUpgradeExpectedId] = useState<string>('');
   const [photoPreview, setPhotoPreview] = useState<string>('');
   const [analyzing, setAnalyzing] = useState<boolean>(false);
@@ -100,65 +107,81 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
   const [foodCategory, setFoodCategory] = useState<FoodCategory>(
     'South Indian Thali (Rice, Dal, Sabzi, Roti)',
   );
-  const [confirmedServings, setConfirmedServings] = useState<number>(30);
-  const [cookedMinutesAgo, setCookedMinutesAgo] = useState<number>(60);
+  const [confirmedServings, setConfirmedServings] = useState<string>('30');
+  const [cookedMinutesAgo, setCookedMinutesAgo] = useState<string>('60');
   const [hasCookedTime, setHasCookedTime] = useState<boolean>(true);
   const [storageMethod, setStorageMethod] = useState<StorageMethod>('covered');
-  const [startTempC, setStartTempC] = useState<number>(80);
+  const [startTempC, setStartTempC] = useState<string>('80');
   const [allergens, setAllergens] = useState<string[]>(['Gluten']);
   const [pickupStart, setPickupStart] = useState<string>('21:30');
   const [pickupEnd, setPickupEnd] = useState<string>('22:15');
   const [submitError, setSubmitError] = useState<string>('');
+  const [lastConfirmedNotice, setLastConfirmedNotice] = useState<{
+    batchId: string;
+    servings: number;
+    driverName: string;
+  } | null>(null);
 
-  const expectedBatchesInArea = useMemo(
+  const expectedBatchesForKitchen = useMemo(
     () =>
       state.batches.filter(
-        (b) => b.areaId === state.activeAreaId && b.stage === 'Expected',
+        (b) =>
+          activeRest &&
+          b.restaurantId === activeRest.id &&
+          b.stage === 'Expected',
       ),
-    [state.batches, state.activeAreaId],
+    [state.batches, activeRest],
   );
 
   const restaurantBatches = useMemo(() => {
-    return state.batches.filter((b) => {
-      if (b.areaId !== state.activeAreaId) return false;
-      if (b.stage === 'Expired') return false;
-      if (batchScope === 'this-kitchen' && activeRest) {
-        return b.restaurantId === activeRest.id;
-      }
-      return true;
-    });
-  }, [state.batches, state.activeAreaId, activeRest, batchScope]);
+    if (!activeRest) return [];
+    return state.batches.filter(
+      (b) => b.restaurantId === activeRest.id && b.stage !== 'Expired',
+    );
+  }, [state.batches, activeRest]);
 
   const confirmedCount = useMemo(
     () =>
-      state.batches.filter(
-        (b) => b.areaId === state.activeAreaId && b.stage !== 'Expected' && b.stage !== 'Expired',
+      restaurantBatches.filter(
+        (b) => b.stage !== 'Expected' && b.stage !== 'Expired',
       ).length,
-    [state.batches, state.activeAreaId],
+    [restaurantBatches],
   );
+
+  const parsedCookedMins =
+    cookedMinutesAgo.trim() !== '' ? Math.max(0, Number(cookedMinutesAgo)) : 30;
+  const parsedStartTemp =
+    startTempC.trim() !== '' ? Math.max(30, Number(startTempC)) : 80;
 
   // Real-time safety preview (strictly from time, temperature & storage — NEVER from photo)
   const safetyPreview = useMemo(() => {
     return computeSpoilage({
       foodCategory,
-      startTempC,
+      startTempC: parsedStartTemp,
       roomTempC: 27,
       humidity: 61,
       covered: storageMethod !== 'uncovered',
-      elapsedMinutes: cookedMinutesAgo,
+      elapsedMinutes: parsedCookedMins,
     });
-  }, [foodCategory, startTempC, storageMethod, cookedMinutesAgo]);
+  }, [foodCategory, parsedStartTemp, storageMethod, parsedCookedMins]);
 
   const handleStepASubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRest || !stepADish.trim()) return;
-    addExpectedSurplus({
+    const servingsNum = Math.max(1, Number(stepAServings) || 1);
+    const created = addExpectedSurplus({
       restaurantId: activeRest.id,
       dishSummary: stepADish.trim(),
       diet: stepADiet,
-      expectedServings: Math.max(1, stepAServings),
+      expectedServings: servingsNum,
       foodCategory: stepACategory,
     });
+    if (created) {
+      setStepADish('');
+      setStepAServings('');
+      setStepADiet('veg');
+      setStepACategory('South Indian Thali (Rice, Dal, Sabzi, Roti)');
+    }
   };
 
   const runGeminiPhotoAnalysis = async (base64Data: string, mimeType: string) => {
@@ -186,7 +209,14 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
       setGeminiResult(analysis);
       setDishSummary(analysis.dishes.join(', '));
       setDiet(analysis.dietGuess);
-      setConfirmedServings(analysis.estimatedServings);
+      setConfirmedServings(String(analysis.estimatedServings));
+      if (!cookedMinutesAgo) {
+        setCookedMinutesAgo('45');
+        setHasCookedTime(true);
+      }
+      if (!startTempC) setStartTempC('80');
+      if (!pickupStart) setPickupStart('21:30');
+      if (!pickupEnd) setPickupEnd('22:15');
     } catch {
       setGeminiError(
         'Network error reaching photo analysis service. Manual entry below remains fully available.',
@@ -199,6 +229,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setLastConfirmedNotice(null);
     const reader = new FileReader();
     reader.onloadend = () => {
       const dataUrl = String(reader.result || '');
@@ -209,7 +240,15 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
   };
 
   const handleTryDemoPhoto = async () => {
+    setLastConfirmedNotice(null);
     setPhotoPreview(SAMPLE_KITCHEN_IMAGE);
+    if (!cookedMinutesAgo) {
+      setCookedMinutesAgo('45');
+      setHasCookedTime(true);
+    }
+    if (!startTempC) setStartTempC('80');
+    if (!pickupStart) setPickupStart('21:30');
+    if (!pickupEnd) setPickupEnd('22:15');
     try {
       const { base64, mimeType } = await urlToBase64(SAMPLE_KITCHEN_IMAGE);
       await runGeminiPhotoAnalysis(base64, mimeType);
@@ -221,14 +260,22 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
   const handleSelectExpectedToConfirm = (batchId: string) => {
     setUpgradeExpectedId(batchId);
     setActiveStep('stepB');
+    setLastConfirmedNotice(null);
     const found = state.batches.find((b) => b.id === batchId);
     if (found) {
-      setSelectedRestId(found.restaurantId);
+      setActiveRestaurantId(found.restaurantId);
       setDishSummary(found.dishSummary);
       setDiet(found.diet);
       setFoodCategory(found.foodCategory);
-      setConfirmedServings(found.expectedServings);
+      setConfirmedServings(String(found.expectedServings));
       setAllergens(found.allergens);
+      if (!cookedMinutesAgo) {
+        setCookedMinutesAgo('45');
+        setHasCookedTime(true);
+      }
+      if (!startTempC) setStartTempC('80');
+      if (!pickupStart) setPickupStart(found.pickupWindowStart || '21:30');
+      if (!pickupEnd) setPickupEnd(found.pickupWindowEnd || '22:15');
     }
   };
 
@@ -242,7 +289,11 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
     e.preventDefault();
     setSubmitError('');
     if (!activeRest) return;
-    if (!hasCookedTime) {
+    if (!dishSummary.trim() || !confirmedServings.trim()) {
+      setSubmitError('Please enter dish details and servings before confirming.');
+      return;
+    }
+    if (!hasCookedTime || !cookedMinutesAgo.trim()) {
       setSubmitError('Cooked time is mandatory. Please confirm when this batch was cooked.');
       return;
     }
@@ -251,7 +302,11 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
       return;
     }
 
-    const cookedAtIso = new Date(referenceTimeMs - cookedMinutesAgo * 60000).toISOString();
+    const servingsCount = Math.max(1, Number(confirmedServings) || 1);
+    const cookedAgoNum = Math.max(1, Number(cookedMinutesAgo) || 30);
+    const startTempNum = Math.max(30, Number(startTempC) || 80);
+
+    const cookedAtIso = new Date(referenceTimeMs - cookedAgoNum * 60000).toISOString();
     const res = confirmClosingBatch({
       existingBatchId: upgradeExpectedId || undefined,
       restaurantId: activeRest.id,
@@ -260,14 +315,14 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
       foodCategory,
       diet,
       allergens,
-      confirmedServings: Math.max(1, confirmedServings),
+      confirmedServings: servingsCount,
       cookedAt: cookedAtIso,
-      startTempC,
+      startTempC: startTempNum,
       roomTempC: 27,
       humidity: 61,
       storageMethod,
-      pickupWindowStart: pickupStart,
-      pickupWindowEnd: pickupEnd,
+      pickupWindowStart: pickupStart || '21:30',
+      pickupWindowEnd: pickupEnd || activeRest.closingTime || '22:15',
       photoDataUrl: photoPreview || undefined,
       geminiAnalysis: geminiResult ?? undefined,
     });
@@ -275,61 +330,70 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
     if (!res.ok) {
       setSubmitError(res.error || 'Could not confirm batch.');
     } else {
+      setLastConfirmedNotice({
+        batchId: res.batch?.id ?? 'Batch',
+        servings: servingsCount,
+        driverName: res.driverName ?? 'Delivery Partner',
+      });
+      // Completely clear all form values after confirmation
       setUpgradeExpectedId('');
       setGeminiResult(null);
+      setGeminiError('');
       setPhotoPreview('');
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setDishSummary('');
+      setConfirmedServings('');
+      setDiet('veg');
+      setFoodCategory('South Indian Thali (Rice, Dal, Sabzi, Roti)');
+      setCookedMinutesAgo('');
+      setHasCookedTime(false);
+      setStorageMethod('covered');
+      setStartTempC('');
+      setAllergens([]);
+      setPickupStart('');
+      setPickupEnd('');
+      setSubmitError('');
     }
   };
 
   return (
     <div className="space-y-3.5 md:space-y-6">
-      {/* Documentary Kitchen Banner (Compact horizontal card on mobile, split card on desktop) */}
+      {/* Light Architectural Kitchen Banner */}
       <div className="editorial-card overflow-hidden">
         <div className="grid grid-cols-1 md:grid-cols-12">
-          <div className="hidden md:block md:col-span-4 relative min-h-[150px]">
-            <img
-              src={SAMPLE_KITCHEN_IMAGE}
-              alt="Freshly cooked South Indian surplus trays ready for evening rescue in Bengaluru"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
+          <div className="hidden md:flex md:col-span-4 bg-[#FCF2EC] border-r border-[#F3E2D8] items-center justify-center p-4">
+            <ThaliTwinVignette className="max-w-[200px]" />
           </div>
           <div className="md:col-span-8 p-3.5 md:p-5 flex flex-col justify-between gap-3">
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={SAMPLE_KITCHEN_IMAGE}
-                  alt="Surplus food trays"
-                  referrerPolicy="no-referrer"
-                  className="md:hidden w-12 h-12 rounded-xl object-cover shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="text-[11px] text-[#66756D] truncate">
-                    {activeRest?.neighbourhood} · Closes {activeRest?.closingTime ?? '22:00'}
-                  </div>
-                  <h2 className="font-display text-base md:text-xl font-bold text-[#154334] leading-tight">
-                    {t.restaurant.heading}
-                  </h2>
+              <div className="min-w-0">
+                <div className="text-[11px] text-[#6B7280] truncate">
+                  {activeRest?.neighbourhood} · {t.common.closes} {activeRest?.closingTime ?? '22:00'}
                 </div>
+                <h2 className="font-display text-base md:text-xl font-bold text-[#2A2F38] leading-tight">
+                  {t.restaurant.heading}
+                </h2>
               </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#4B5D54] shrink-0">
+              <div className="flex items-center gap-2 text-[11px] font-mono tabular-nums text-[#4A5260] shrink-0">
                 <span>
-                  Conf <strong className="text-[#154334]">{confirmedCount}</strong>
+                  {t.common.confirmed} <strong className="text-[#139A78]">{confirmedCount}</strong>
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  Exp <strong className="text-[#C86D0B]">{expectedBatchesInArea.length}</strong>
+                  {t.common.expected} <strong className="text-[#EA6C53]">{expectedBatchesForKitchen.length}</strong>
                 </span>
               </div>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[#EFEAE0]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-[#EAE6DD]">
               <select
                 id="rest-picker"
                 aria-label="Active Kitchen"
                 value={activeRest?.id ?? ''}
-                onChange={(e) => setSelectedRestId(e.target.value)}
-                className="w-full sm:w-auto min-h-[38px] md:min-h-[40px] px-2.5 py-1 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-xs md:text-sm font-medium text-[#17231D]"
+                onChange={(e) => setActiveRestaurantId(e.target.value)}
+                className="w-full sm:w-auto min-h-[38px] md:min-h-[40px] px-2.5 py-1 rounded-lg border border-[#EAE6DD] bg-[#FBF9F5] text-xs md:text-sm font-medium text-[#2A2F38]"
               >
                 {areaRestaurants.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -339,28 +403,28 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
               </select>
 
               {/* Clean Step Switcher */}
-              <div className="grid grid-cols-2 sm:inline-flex items-center p-0.5 bg-[#F3EFE6] rounded-lg border border-[#E5DFD2]">
+              <div className="grid grid-cols-2 sm:inline-flex items-center p-0.5 bg-[#F3EFE7] rounded-lg border border-[#EAE6DD]">
                 <button
                   type="button"
                   onClick={() => setActiveStep('stepA')}
                   className={`min-h-[34px] px-2.5 md:px-3 rounded-md text-[11px] md:text-xs font-semibold transition-colors whitespace-nowrap ${
                     activeStep === 'stepA'
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4C5D54] hover:text-[#154334]'
+                      ? 'bg-white text-[#2A2F38] shadow-xs'
+                      : 'text-[#6B7280] hover:text-[#2A2F38]'
                   }`}
                 >
-                  Step A ({expectedBatchesInArea.length})
+                  A ({expectedBatchesForKitchen.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveStep('stepB')}
                   className={`min-h-[34px] px-2.5 md:px-3 rounded-md text-[11px] md:text-xs font-semibold transition-colors whitespace-nowrap ${
                     activeStep === 'stepB'
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4C5D54] hover:text-[#154334]'
+                      ? 'bg-white text-[#2A2F38] shadow-xs'
+                      : 'text-[#6B7280] hover:text-[#2A2F38]'
                   }`}
                 >
-                  Step B · Confirm
+                  B · {t.common.confirmed}
                 </button>
               </div>
             </div>
@@ -386,7 +450,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                 <div className="flex items-start justify-between gap-3 pb-4 border-b border-[#EFEAE0]">
                   <div>
                     <div className="text-xs font-semibold text-[#C86D0B]">
-                      2–3 hours before closing · {activeRest?.closingTime ?? '22:00'}
+                      {t.common.closes} {activeRest?.closingTime ?? '22:00'}
                     </div>
                     <h3 className="font-display text-lg font-bold text-[#17231D] mt-0.5">
                       {t.restaurant.stepATitle}
@@ -399,43 +463,45 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                 <div className="space-y-4">
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1.5">
-                      Expected Dish Summary
+                      {t.restaurant.expectedDishLabel}
                     </label>
                     <input
                       type="text"
                       required
                       value={stepADish}
+                      placeholder={t.restaurant.stepADishPlaceholder}
                       onChange={(e) => setStepADish(e.target.value)}
                       className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm"
-                      placeholder="e.g., Steamed Rice, Dal Sambar, Veg Palya"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block text-xs font-semibold text-[#4C5D54] mb-1.5">
-                        Veg / Non-Veg
+                        {t.restaurant.dietLabel}
                       </label>
                       <select
                         value={stepADiet}
                         onChange={(e) => setStepADiet(e.target.value as DietType)}
                         className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm"
                       >
-                        <option value="veg">Veg</option>
-                        <option value="non-veg">Non-Veg</option>
-                        <option value="mixed">Mixed</option>
+                        <option value="veg">{localizeDiet('veg', state.language)}</option>
+                        <option value="non-veg">{localizeDiet('non-veg', state.language)}</option>
+                        <option value="mixed">{localizeDiet('mixed', state.language)}</option>
                       </select>
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-[#4C5D54] mb-1.5">
-                        Estimated People Served
+                        {t.restaurant.estPeopleLabel}
                       </label>
                       <input
                         type="number"
-                        min={5}
+                        min={1}
                         max={400}
+                        required
                         value={stepAServings}
-                        onChange={(e) => setStepAServings(Number(e.target.value))}
+                        placeholder="35"
+                        onChange={(e) => setStepAServings(e.target.value)}
                         className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-mono tabular-nums"
                       />
                     </div>
@@ -443,7 +509,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1.5">
-                      Food Category
+                      {t.restaurant.foodCategoryLabel}
                     </label>
                     <select
                       value={stepACategory}
@@ -452,7 +518,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                     >
                       {FOOD_CATEGORIES.map((c) => (
                         <option key={c} value={c}>
-                          {c}
+                          {localizeFoodCategory(c, state.language)}
                         </option>
                       ))}
                     </select>
@@ -464,26 +530,26 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                     type="submit"
                     className="flex-1 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#E68A12] hover:bg-[#C86D0B] text-white text-sm font-semibold transition-colors"
                   >
-                    Flag Expected Surplus in Area Pool
+                    {t.restaurant.flagExpectedBtn}
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveStep('stepB')}
                     className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D8D1C2] text-[#154334] hover:bg-[#F2F7F5] text-sm font-semibold inline-flex items-center gap-1.5"
                   >
-                    <span>Go to Step B</span>
+                    <span>{t.restaurant.goToStepB}</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
 
                 {/* Pending Expected Batches Ready to Confirm */}
-                {expectedBatchesInArea.length > 0 && (
+                {expectedBatchesForKitchen.length > 0 && (
                   <div className="pt-4 border-t border-[#EFEAE0] space-y-2.5">
                     <div className="text-xs font-semibold text-[#4C5D54]">
-                      Expected batches awaiting closing confirmation ({expectedBatchesInArea.length})
+                      {t.restaurant.pendingExpectedTitle} ({expectedBatchesForKitchen.length})
                     </div>
                     <div className="space-y-2">
-                      {expectedBatchesInArea.map((eb) => (
+                      {expectedBatchesForKitchen.map((eb) => (
                         <button
                           key={eb.id}
                           type="button"
@@ -492,10 +558,10 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                         >
                           <span className="truncate font-medium text-[#17231D]">
                             <span className="font-mono font-bold text-[#154334]">{eb.id}</span> ·{' '}
-                            {eb.restaurantName} · {eb.dishSummary}
+                            {eb.dishSummary}
                           </span>
                           <span className="font-semibold text-[#C86D0B] shrink-0 inline-flex items-center gap-1">
-                            Confirm ~{eb.expectedServings}
+                            {t.restaurant.confirmStepB} ~{eb.expectedServings}
                             <ArrowRight className="w-3.5 h-3.5" />
                           </span>
                         </button>
@@ -532,13 +598,42 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                   <p className="text-xs text-[#4C5D54] mt-1">{t.restaurant.stepBDesc}</p>
                 </div>
 
+                {lastConfirmedNotice && (
+                  <div className="rounded-xl bg-[#EFF7F4] border border-[#1BBF96]/40 p-3.5 flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 text-xs">
+                      <CheckCircle2 className="w-4.5 h-4.5 text-[#139A78] shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-[#154334]">
+                          {lastConfirmedNotice.batchId} · {t.restaurant.confirmationBannerTitle}
+                        </div>
+                        <div className="text-[#4C5D54]">
+                          {lastConfirmedNotice.servings} {t.common.servings} ·{' '}
+                          {t.restaurant.confirmationBannerPool} ·{' '}
+                          {t.restaurant.confirmationBannerDriver}:{' '}
+                          <strong className="text-[#17231D]">
+                            {lastConfirmedNotice.driverName}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setLastConfirmedNotice(null)}
+                      className="text-[11px] font-semibold text-[#4C5D54] hover:text-[#17231D] shrink-0"
+                    >
+                      {t.common.clear}
+                    </button>
+                  </div>
+                )}
+
                 {/* Photo Capture + Gemini Multimodal Analysis */}
                 <div className="bg-[#FAF8F3] border border-[#E8E2D6] rounded-xl p-4 space-y-3">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <label className="min-h-[44px] px-4 py-2 rounded-xl bg-[#154334] hover:bg-[#0E3125] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap">
                       <Camera className="w-4 h-4" />
-                      <span>Upload / Take Photo</span>
+                      <span>{t.restaurant.uploadPhoto}</span>
                       <input
+                        ref={fileInputRef}
                         type="file"
                         accept="image/*"
                         capture="environment"
@@ -560,7 +655,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                     {analyzing && (
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#154334]">
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Analyzing with Gemini...</span>
+                        <span>{t.restaurant.analyzingGemini}</span>
                       </span>
                     )}
                   </div>
@@ -598,9 +693,6 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                                 Visible notes: {geminiResult.visibleConcerns.join('; ')}
                               </p>
                             )}
-                            <p className="text-[11px] text-[#66756D]">
-                              {geminiResult.safetyDisclaimer}
-                            </p>
                           </div>
                         )}
                       </div>
@@ -622,20 +714,24 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Confirmed Dishes (Review &amp; Edit)
+                      {t.restaurant.confirmedDishesLabel}
                     </label>
                     <input
                       type="text"
                       required
                       value={dishSummary}
-                      onChange={(e) => setDishSummary(e.target.value)}
+                      placeholder={t.restaurant.dishPlaceholder}
+                      onChange={(e) => {
+                        setDishSummary(e.target.value);
+                        if (lastConfirmedNotice) setLastConfirmedNotice(null);
+                      }}
                       className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Final Servings
+                      {t.restaurant.finalServingsLabel}
                     </label>
                     <input
                       type="number"
@@ -643,73 +739,84 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                       max={500}
                       required
                       value={confirmedServings}
-                      onChange={(e) => setConfirmedServings(Number(e.target.value))}
+                      placeholder="30"
+                      onChange={(e) => setConfirmedServings(e.target.value)}
                       className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-mono tabular-nums"
                     />
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Diet Classification
+                      {t.restaurant.dietClassLabel}
                     </label>
                     <select
                       value={diet}
                       onChange={(e) => setDiet(e.target.value as DietType)}
                       className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm"
                     >
-                      <option value="veg">Vegetarian</option>
-                      <option value="non-veg">Non-Vegetarian</option>
-                      <option value="mixed">Mixed</option>
+                      <option value="veg">{localizeDiet('veg', state.language)}</option>
+                      <option value="non-veg">{localizeDiet('non-veg', state.language)}</option>
+                      <option value="mixed">{localizeDiet('mixed', state.language)}</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Cooked How Long Ago? (Mandatory)
+                      {t.restaurant.cookedAgoLabel}
                     </label>
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
-                        min={5}
+                        min={1}
                         max={480}
                         required
                         value={cookedMinutesAgo}
+                        placeholder="45"
                         onChange={(e) => {
-                          setCookedMinutesAgo(Number(e.target.value));
-                          setHasCookedTime(true);
+                          setCookedMinutesAgo(e.target.value);
+                          setHasCookedTime(e.target.value.trim() !== '');
                         }}
                         className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-mono tabular-nums"
                       />
-                      <span className="text-xs text-[#4C5D54] shrink-0">min ago</span>
+                      <span className="text-xs text-[#4C5D54] shrink-0">{t.restaurant.minAgo}</span>
                     </div>
                     <div className="flex flex-wrap gap-2.5 mt-1.5">
                       <button
                         type="button"
-                        onClick={() => setCookedMinutesAgo(45)}
+                        onClick={() => {
+                          setCookedMinutesAgo('45');
+                          setHasCookedTime(true);
+                        }}
                         className="text-[11px] font-medium text-[#154334] hover:underline"
                       >
-                        45m (Safe)
+                        45m ({t.status.SAFE})
                       </button>
                       <button
                         type="button"
-                        onClick={() => setCookedMinutesAgo(160)}
+                        onClick={() => {
+                          setCookedMinutesAgo('160');
+                          setHasCookedTime(true);
+                        }}
                         className="text-[11px] font-medium text-[#B45309] hover:underline"
                       >
-                        160m (Use Now)
+                        160m ({t.status.USE_NOW})
                       </button>
                       <button
                         type="button"
-                        onClick={() => setCookedMinutesAgo(290)}
+                        onClick={() => {
+                          setCookedMinutesAgo('290');
+                          setHasCookedTime(true);
+                        }}
                         className="text-[11px] font-medium text-[#B91C1C] hover:underline"
                       >
-                        290m (Test Red Block)
+                        290m ({t.status.DO_NOT_SERVE})
                       </button>
                     </div>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Storage Method &amp; Start Temp
+                      {t.restaurant.storageAndTempLabel}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <select
@@ -717,9 +824,9 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                         onChange={(e) => setStorageMethod(e.target.value as StorageMethod)}
                         className="min-h-[44px] px-2.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-xs font-medium"
                       >
-                        <option value="covered">Covered Vessel</option>
-                        <option value="insulated-hotbox">Insulated Hot-Box</option>
-                        <option value="uncovered">Uncovered</option>
+                        <option value="covered">{t.restaurant.coveredVessel}</option>
+                        <option value="insulated-hotbox">{t.restaurant.insulatedHotbox}</option>
+                        <option value="uncovered">{t.restaurant.uncovered}</option>
                       </select>
                       <div className="relative">
                         <input
@@ -727,7 +834,8 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                           min={40}
                           max={98}
                           value={startTempC}
-                          onChange={(e) => setStartTempC(Number(e.target.value))}
+                          placeholder="80"
+                          onChange={(e) => setStartTempC(e.target.value)}
                           className="w-full min-h-[44px] px-2.5 py-2 rounded-lg border border-[#D8D1C2] bg-[#FAF8F3] text-sm font-mono tabular-nums"
                         />
                         <span className="absolute right-2.5 top-3 text-xs text-[#66756D]">°C</span>
@@ -737,7 +845,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Food Type (Cooling Profile)
+                      {t.restaurant.coolingProfileLabel}
                     </label>
                     <select
                       value={foodCategory}
@@ -746,7 +854,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                     >
                       {FOOD_CATEGORIES.map((c) => (
                         <option key={c} value={c}>
-                          {c}
+                          {localizeFoodCategory(c, state.language)}
                         </option>
                       ))}
                     </select>
@@ -754,7 +862,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
 
                   <div>
                     <label className="block text-xs font-semibold text-[#4C5D54] mb-1">
-                      Pickup Window
+                      {t.restaurant.pickupWindowLabel}
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <input
@@ -774,7 +882,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
 
                   <div className="sm:col-span-2">
                     <div className="text-xs font-semibold text-[#4C5D54] mb-1.5">
-                      Allergens Present
+                      {t.restaurant.allergensPresentLabel}
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {ALLERGEN_OPTIONS.map((item) => {
@@ -790,7 +898,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                                 : 'bg-[#FAF8F3] text-[#4C5D54] border-[#D8D1C2] hover:border-[#154334]'
                             }`}
                           >
-                            {item}
+                            {localizeAllergen(item, state.language)}
                           </button>
                         );
                       })}
@@ -812,8 +920,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                     <div className="flex flex-wrap items-center gap-3">
                       <StatusIndicator status={safetyPreview.status} />
                       <span className="text-xs font-mono text-[#17231D] tabular-nums">
-                        {safetyPreview.tempC}°C · Danger clock {safetyPreview.dangerMinutes}m · Safe
-                        left {safetyPreview.safeTimeLeftMinutes}m
+                        {safetyPreview.tempC}°C · {t.common.dangerClock} {safetyPreview.dangerMinutes}m · {t.common.safeLeft} {safetyPreview.safeTimeLeftMinutes}m
                       </span>
                     </div>
                     <p className="text-xs text-[#4C5D54]">{safetyPreview.statusReason}</p>
@@ -835,7 +942,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                   <CheckCircle2 className="w-4.5 h-4.5" />
                   <span>
                     {safetyPreview.status === 'DO_NOT_SERVE'
-                      ? 'Blocked — Red Batch Cannot Be Listed'
+                      ? t.restaurant.blockedRedBtn
                       : t.restaurant.listBatch}
                   </span>
                 </button>
@@ -844,44 +951,25 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
           </AnimatePresence>
         </div>
 
-        {/* Right 5 cols: Live Batches & Scannable QR Labels */}
+        {/* Right 5 cols: Your Kitchen's Listed Batches & Scannable QR Labels */}
         <div className="lg:col-span-5 editorial-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#EFEAE0]">
             <div>
               <h3 className="font-display text-base font-bold text-[#17231D]">
-                Listed Batches &amp; QR Codes
+                {t.restaurant.yourKitchenBatches}
               </h3>
               <p className="text-xs text-[#4C5D54]">
-                Each batch has a QR label and live 3D Food Twin.
+                {activeRest?.name} · {t.restaurant.scopedHint}
               </p>
             </div>
-            <div className="flex items-center p-0.5 bg-[#F3EFE6] rounded-lg text-[11px] font-semibold">
-              <button
-                type="button"
-                onClick={() => setBatchScope('all-area')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
-                  batchScope === 'all-area' ? 'bg-white text-[#154334] shadow-xs' : 'text-[#4C5D54]'
-                }`}
-              >
-                Area
-              </button>
-              <button
-                type="button"
-                onClick={() => setBatchScope('this-kitchen')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
-                  batchScope === 'this-kitchen'
-                    ? 'bg-white text-[#154334] shadow-xs'
-                    : 'text-[#4C5D54]'
-                }`}
-              >
-                Kitchen
-              </button>
-            </div>
+            <span className="font-mono text-xs font-semibold text-[#139A78] tabular-nums">
+              {restaurantBatches.length} {t.common.active}
+            </span>
           </div>
 
           {restaurantBatches.length === 0 ? (
             <div className="py-10 text-center text-xs text-[#66756D]">
-              No active batches listed for this filter yet.
+              {t.restaurant.noBatchesYet}
             </div>
           ) : (
             <div className="divide-y divide-[#EFEAE0] max-h-[760px] overflow-y-auto pr-1">
@@ -898,15 +986,11 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#66756D]">
                           <span className="font-mono font-bold text-[#154334]">{batch.id}</span>
                           <span aria-hidden="true">·</span>
-                          <span className="font-semibold text-[#17231D]">{batch.stage}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>
-                            {batch.diet === 'veg'
-                              ? 'Veg'
-                              : batch.diet === 'non-veg'
-                                ? 'Non-Veg'
-                                : 'Mixed'}
+                          <span className="font-semibold text-[#17231D]">
+                            {localizeStage(batch.stage, state.language)}
                           </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{localizeDiet(batch.diet, state.language)}</span>
                           {batch.isDemoData && (
                             <>
                               <span aria-hidden="true">·</span>
@@ -920,13 +1004,13 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                         <div className="flex flex-wrap items-center gap-2 text-xs text-[#4C5D54] tabular-nums">
                           <span>
                             <strong className="font-mono text-[#17231D]">{servingsCount}</strong>{' '}
-                            {batch.stage === 'Expected' ? 'expected' : 'serv'}
-                            {batch.stage !== 'Expected' && ` (${remaining} free)`}
+                            {batch.stage === 'Expected' ? t.common.expected : t.common.servShort}
+                            {batch.stage !== 'Expected' && ` (${remaining} ${t.common.free})`}
                           </span>
                           <span aria-hidden="true">·</span>
                           <span>{sp.tempC}°C</span>
                           <span aria-hidden="true">·</span>
-                          <span>{sp.safeTimeLeftMinutes}m left</span>
+                          <span>{t.common.safeLeft} {sp.safeTimeLeftMinutes}m</span>
                         </div>
                       </div>
                     </div>
@@ -940,7 +1024,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                             onClick={() => handleSelectExpectedToConfirm(batch.id)}
                             className="min-h-[34px] px-2.5 py-1 rounded-lg bg-[#FEF3C7] hover:bg-[#FDE68A] text-[#78350F] text-[11px] font-semibold transition-colors whitespace-nowrap"
                           >
-                            Confirm Step B
+                            {t.restaurant.confirmStepB}
                           </button>
                         )}
                         <button
@@ -952,7 +1036,7 @@ export const RestaurantModule: React.FC<RestaurantModuleProps> = ({ onOpenTwin }
                           className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#154334] text-[#154334] hover:bg-[#E6F0EC] text-[11px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap"
                         >
                           <Box className="w-3.5 h-3.5" />
-                          <span>3D Twin</span>
+                          <span>{t.common.inspect3d}</span>
                         </button>
                       </div>
                     </div>
