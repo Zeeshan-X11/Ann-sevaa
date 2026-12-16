@@ -3,6 +3,7 @@ import { ShieldCheck, AlertTriangle, OctagonAlert } from 'lucide-react';
 import type { SafetyStatus } from '../types';
 import { TRANSLATIONS } from '../i18n/translations';
 import { useAnnaSeva } from '../store/useAnnaSevaStore';
+import { LiveDot } from './ui/motion';
 
 interface StatusIndicatorProps {
   status: SafetyStatus;
@@ -32,6 +33,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({
   if (status === 'USE_NOW') {
     return (
       <span className="inline-flex items-center gap-1.5 font-semibold text-[#B45309] whitespace-nowrap shrink-0">
+        <LiveDot color="#E68A12" />
         <AlertTriangle className={compact ? 'w-4 h-4 shrink-0' : 'w-4.5 h-4.5 shrink-0'} aria-hidden="true" />
         <span className={compact ? 'text-xs' : 'text-sm'}>{t.status.USE_NOW}</span>
       </span>

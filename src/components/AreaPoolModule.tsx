@@ -4,6 +4,7 @@ import { useAnnaSeva } from '../store/useAnnaSevaStore';
 import { TRANSLATIONS } from '../i18n/translations';
 import { evaluateBatchSpoilage } from '../lib/spoilageEngine';
 import { StatusIndicator } from './StatusIndicator';
+import { AnimatedNumber } from './ui/motion';
 
 interface AreaPoolModuleProps {
   onOpenTwin: (batchId: string) => void;
@@ -123,12 +124,13 @@ export const AreaPoolModule: React.FC<AreaPoolModuleProps> = ({ onOpenTwin }) =>
     <div className="space-y-3.5 md:space-y-6">
       {/* Top Split: Confirmed vs Expected Kept Strictly Separate (Compact 2-col on mobile) */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-5">
-        <div className="bg-[#0F2D23] text-[#FAF8F3] rounded-xl md:rounded-2xl p-3.5 md:p-5 shadow-sm">
+        <div className="relative overflow-hidden bg-gradient-to-br from-[#154334] to-[#0C251D] text-[#FAF8F3] rounded-xl md:rounded-2xl p-3.5 md:p-5 shadow-[0_18px_40px_-20px_rgba(12,37,29,0.7)]">
+          <span aria-hidden="true" className="absolute -right-10 -top-10 w-32 h-32 rounded-full bg-[#F5A623]/20 blur-2xl" />
           <div className="text-[11px] md:text-xs text-[#C7DDD4]">
             {t.common.confirmed} Pool
           </div>
           <div className="font-mono text-2xl md:text-3xl font-bold mt-1 tabular-nums text-[#F5A623]">
-            {confirmedTotal}{' '}
+            <AnimatedNumber value={confirmedTotal} />{' '}
             <span className="text-xs md:text-sm font-sans font-medium text-[#FAF8F3]">serv</span>
           </div>
           <div className="font-mono text-[10px] md:text-xs text-[#D5E6DF] mt-1 truncate tabular-nums">
@@ -146,7 +148,7 @@ export const AreaPoolModule: React.FC<AreaPoolModuleProps> = ({ onOpenTwin }) =>
             {t.common.expected} (Step A)
           </div>
           <div className="font-mono text-2xl md:text-3xl font-bold mt-1 tabular-nums text-[#C86D0B]">
-            {expectedTotal}{' '}
+            <AnimatedNumber value={expectedTotal} />{' '}
             <span className="text-xs md:text-sm font-sans font-medium text-[#4B5D54]">serv</span>
           </div>
           <div className="text-[10px] md:text-xs text-[#4B5D54] mt-1 hidden sm:block">

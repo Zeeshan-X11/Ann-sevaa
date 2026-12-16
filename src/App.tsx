@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useMotionValueEvent, useScroll } from 'motion/react';
+import { AnimatedNumber, EASE_PREMIUM, LiveDot, ScrollProgress } from './components/ui/motion';
 import {
   Box,
   GitBranch,
@@ -53,6 +54,9 @@ const AnnaSevaShell: React.FC = () => {
   const t = TRANSLATIONS[state.language];
 
   const [activeTab, setActiveTab] = useState<PrimaryTab>('overview');
+  const [scrolled, setScrolled] = useState(false);
+  const { scrollY } = useScroll();
+  useMotionValueEvent(scrollY, 'change', (v) => setScrolled(v > 12));
 
   const handleOpenTwin = (batchId: string) => {
     openBatchTwin(batchId);
@@ -95,10 +99,25 @@ const AnnaSevaShell: React.FC = () => {
     activeTab === 'workspace' ? `workspace-${state.activeRole}` : activeTab;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF8F3] text-[#16241E] pb-18 md:pb-0">
-      {/* Single Clean Sticky Header (Compact on mobile, spacious on desktop) */}
-      <header className="sticky top-0 z-30 bg-[#0F2D23] text-[#FAF8F3] border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-13 md:h-16 flex items-center justify-between gap-3 md:gap-6">
+    <div className="grain relative min-h-screen flex flex-col bg-[#FAF8F3] text-[#16241E] pb-18 md:pb-0 overflow-x-clip">
+      <ScrollProgress />
+      {/* Ambient warm light drifting behind every view */}
+      <div aria-hidden="true" className="ambient-orb w-[42vw] h-[42vw] -top-[12vw] -right-[10vw] bg-[#F5A623]/25" />
+      <div aria-hidden="true" className="ambient-orb w-[36vw] h-[36vw] top-[40vh] -left-[14vw] bg-[#28745B]/15" style={{ animationDelay: '-9s' }} />
+
+      {/* Frosted sticky header — tightens and deepens once the page scrolls */}
+      <header
+        className={`sticky top-0 z-30 text-[#FAF8F3] border-b transition-[background-color,box-shadow,border-color] duration-500 ${
+          scrolled
+            ? 'glass-dark border-white/10 shadow-[0_10px_30px_-12px_rgba(0,0,0,0.45)]'
+            : 'bg-[#0F2D23] border-transparent'
+        }`}
+      >
+        <div
+          className={`max-w-7xl mx-auto px-3 sm:px-6 flex items-center justify-between gap-3 md:gap-6 transition-[height] duration-500 ${
+            scrolled ? 'h-12 md:h-14' : 'h-13 md:h-16'
+          }`}
+        >
           {/* Brand */}
           <button
             type="button"
@@ -108,9 +127,13 @@ const AnnaSevaShell: React.FC = () => {
             }}
             className="font-display text-base sm:text-xl font-bold tracking-tight text-white whitespace-nowrap shrink-0 flex items-center gap-2 cursor-pointer"
           >
-            <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#E68A12] text-white flex items-center justify-center">
+            <motion.span
+              whileHover={{ rotate: -12, scale: 1.08 }}
+              transition={{ type: 'spring', stiffness: 400, damping: 14 }}
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-[#F5A623] to-[#C86D0B] text-white flex items-center justify-center shadow-[0_0_0_3px_rgba(245,166,35,0.18),0_6px_16px_-4px_rgba(230,138,18,0.6)]"
+            >
               <HeartHandshake className="w-4 h-4" />
-            </span>
+            </motion.span>
             <span>{t.appName}</span>
           </button>
 
@@ -182,10 +205,10 @@ const AnnaSevaShell: React.FC = () => {
       </header>
 
       {/* Main Canvas (Compact mobile spacing, spacious desktop) */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 md:pt-5 pb-6 md:pb-10 space-y-3.5 md:space-y-6">
+      <main className="relative flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 pt-3 md:pt-5 pb-6 md:pb-10 space-y-3.5 md:space-y-6">
         {/* Airy Inline View Switcher */}
-        <div className="flex flex-wrap items-center justify-between gap-2 md:gap-4">
-          <div className="hidden md:flex items-center gap-1 p-1 bg-[#EFEAE0] rounded-full">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 md:gap-4">
+          <div className="hidden md:flex items-center gap-1 p-1 bg-[#EFEAE0]/80 backdrop-blur rounded-full border border-[#E7E1D5]/70">
             {(
               [
                 ['overview', 'Home', Home],
@@ -201,14 +224,19 @@ const AnnaSevaShell: React.FC = () => {
                   key={tabKey}
                   type="button"
                   onClick={() => setActiveTab(tabKey)}
-                  className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                    isActive
-                      ? 'bg-white text-[#154334] shadow-xs'
-                      : 'text-[#4B5D54] hover:text-[#16241E]'
+                  className={`relative min-h-[38px] px-4 py-1.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 transition-colors duration-300 whitespace-nowrap shrink-0 cursor-pointer ${
+                    isActive ? 'text-[#154334]' : 'text-[#4B5D54] hover:text-[#16241E]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
+                  {isActive && (
+                    <motion.span
+                      layoutId="desktopTabPill"
+                      className="absolute inset-0 rounded-full bg-white shadow-[0_1px_2px_rgba(21,67,52,0.08),0_6px_16px_-8px_rgba(21,67,52,0.3)]"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <Icon className="relative w-3.5 h-3.5" />
+                  <span className="relative">{label}</span>
                 </button>
               );
             })}
@@ -216,10 +244,13 @@ const AnnaSevaShell: React.FC = () => {
 
           <div className="flex items-center gap-2 text-[11px] sm:text-xs text-[#4B5D54] w-full md:w-auto justify-between md:justify-end">
             <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-[#C86D0B]">{t.demoDataLabel}</span>
+              <span className="inline-flex items-center gap-1.5 font-semibold text-[#C86D0B]">
+                <LiveDot color="#E68A12" />
+                {t.demoDataLabel}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
-                Pool <strong className="text-[#154334]">{confirmedPoolServings}</strong>
+                Pool <strong className="text-[#154334]"><AnimatedNumber value={confirmedPoolServings} /></strong>
               </span>
               {unackAlarms > 0 && (
                 <>
@@ -250,10 +281,11 @@ const AnnaSevaShell: React.FC = () => {
         <AnimatePresence mode="wait">
           <motion.div
             key={viewKey}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="relative z-10"
+            initial={{ opacity: 0, y: 14, filter: 'blur(8px)' }}
+            animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, y: -8, filter: 'blur(6px)' }}
+            transition={{ duration: 0.42, ease: EASE_PREMIUM }}
           >
             {activeTab === 'overview' && (
               <OverviewLanding
@@ -300,7 +332,8 @@ const AnnaSevaShell: React.FC = () => {
       </main>
 
       {/* Quiet Dark Forest Editorial Footer */}
-      <footer className="hidden md:block bg-[#0F2D23] text-[#DCE8E2] mt-10">
+      <footer className="relative z-10 hidden md:block bg-[#0F2D23] text-[#DCE8E2] mt-10 overflow-hidden">
+        <div aria-hidden="true" className="absolute -top-24 right-10 w-96 h-96 rounded-full bg-[#F5A623]/10 blur-3xl" />
         <div className="max-w-7xl mx-auto px-6 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-6 space-y-3">
             <div className="font-display text-lg font-bold text-white flex items-center gap-2.5">
@@ -372,7 +405,7 @@ const AnnaSevaShell: React.FC = () => {
       {/* Mobile Bottom Thumb-Zone Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-[#E7E1D5] grid grid-cols-5 h-16"
+        className="md:hidden fixed bottom-2 left-2 right-2 z-40 glass border border-white/70 rounded-2xl shadow-[0_12px_32px_-10px_rgba(12,37,29,0.35)] grid grid-cols-5 h-15 pb-[env(safe-area-inset-bottom)]"
       >
         {(
           [
@@ -389,12 +422,25 @@ const AnnaSevaShell: React.FC = () => {
               key={tabKey}
               type="button"
               onClick={() => setActiveTab(tabKey)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
                 isActive ? 'text-[#C86D0B]' : 'text-[#66756D]'
               }`}
             >
-              <Icon className="w-5 h-5" />
-              <span className="truncate max-w-[68px]">{label}</span>
+              {isActive && (
+                <motion.span
+                  layoutId="mobileNavPill"
+                  className="absolute inset-1 rounded-xl bg-[#FEF1DC]"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                />
+              )}
+              <motion.span
+                className="relative"
+                animate={{ y: isActive ? -1 : 0, scale: isActive ? 1.1 : 1 }}
+                transition={{ type: 'spring', stiffness: 500, damping: 22 }}
+              >
+                <Icon className="w-5 h-5" />
+              </motion.span>
+              <span className="relative truncate max-w-[68px]">{label}</span>
             </button>
           );
         })}
@@ -410,11 +456,12 @@ const AnnaSevaShell: React.FC = () => {
             {toasts.map((toast) => (
               <motion.div
                 key={toast.id}
-                initial={{ opacity: 0, y: 12, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 8, scale: 0.97 }}
-                transition={{ duration: 0.18 }}
-                className={`pointer-events-auto rounded-2xl p-3.5 shadow-lg border flex items-start justify-between gap-3 ${
+                layout
+                initial={{ opacity: 0, y: 24, scale: 0.92, filter: 'blur(6px)' }}
+                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                exit={{ opacity: 0, x: 60, scale: 0.95 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                className={`pointer-events-auto rounded-2xl p-3.5 shadow-[0_18px_40px_-14px_rgba(12,37,29,0.45)] backdrop-blur border flex items-start justify-between gap-3 ${
                   toast.tone === 'danger'
                     ? 'bg-[#B91C1C] text-white border-[#991B1B]'
                     : toast.tone === 'warning'
@@ -447,8 +494,10 @@ const AnnaSevaShell: React.FC = () => {
 
 export default function App() {
   return (
-    <AnnaSevaProvider>
-      <AnnaSevaShell />
-    </AnnaSevaProvider>
+    <MotionConfig reducedMotion="user">
+      <AnnaSevaProvider>
+        <AnnaSevaShell />
+      </AnnaSevaProvider>
+    </MotionConfig>
   );
 }
